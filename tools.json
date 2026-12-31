@@ -1,0 +1,245 @@
+[
+  {
+    "name": "make_sentence",
+    "description": "Build and check one English sentence from supplied facts. Omit unused slots. Supply phrases without final punctuation. No fact inference or conjugation.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "intent",
+        "verb"
+      ],
+      "properties": {
+        "intent": {
+          "type": "string",
+          "description": "Statement, request (Could you), instruction, recommendation (I recommend that), or uncertainty (I think).",
+          "minLength": 1,
+          "maxLength": 250,
+          "enum": [
+            "statement",
+            "request",
+            "instruction",
+            "recommendation",
+            "uncertainty"
+          ]
+        },
+        "verb": {
+          "type": "string",
+          "description": "Use the inflected verb for a statement or uncertainty. Otherwise use the base verb. Include a particle if needed, e.g. 'fill out'.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "subject": {
+          "type": "string",
+          "description": "Required except for a request or instruction, where you must omit it.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "object": {
+          "type": "string",
+          "description": "Direct object with any needed article, e.g. 'the form'.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "recipient": {
+          "type": "string",
+          "description": "Indirect object before the direct object. Requires object and excludes complement.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "complement": {
+          "type": "string",
+          "description": "Subject or object description, e.g. 'confusing'.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "condition": {
+          "type": "string",
+          "description": "Condition clause without 'if'. Placed before the main clause.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "reason": {
+          "type": "string",
+          "description": "Reason without 'because'. Choose only one of reason, contrast or consequence.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "contrast": {
+          "type": "string",
+          "description": "Contrasting clause without 'but'.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "consequence": {
+          "type": "string",
+          "description": "Result clause without 'so'.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "deadline": {
+          "type": "string",
+          "description": "Only if supplied. 'Friday' becomes 'by Friday'. May include 'by' or 'before'.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "profile": {
+          "type": "string",
+          "description": "Everyday flags over 25 words. Procedure flags over 20 and checks step structure.",
+          "minLength": 1,
+          "maxLength": 250,
+          "enum": [
+            "everyday",
+            "procedure"
+          ],
+          "default": "everyday"
+        },
+        "max_words": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Override the profile's word limit."
+        },
+        "max_gap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "default": 5,
+          "description": "Maximum intervening words for a likely subject and verb."
+        },
+        "keep": {
+          "type": "array",
+          "description": "Exact case-sensitive phrases that must appear, such as 'must not' or 'Friday'.",
+          "items": {
+            "type": "string",
+            "description": "A word or phrase.",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true
+        },
+        "original": {
+          "type": "string",
+          "description": "Earlier draft, if revising. Compare numbers, time words, modals and negation.",
+          "minLength": 1,
+          "maxLength": 5000
+        }
+      }
+    }
+  },
+  {
+    "name": "check_sentence",
+    "description": "Check English prose without editing it. Review grammar, requests and references. Returns counts, likely links and quoted findings. Use keep and original when checking an edit. An empty findings list does not verify meaning or tone.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "One English sentence or a short passage. Line breaks separate steps.",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "previous_text": {
+          "type": "string",
+          "description": "Optional preceding text. Only the last sentence helps interpret pronouns in the first sentence. Excluded from counts and checks.",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "profile": {
+          "type": "string",
+          "description": "Everyday flags over 25 words. Procedure flags over 20 and checks step structure.",
+          "minLength": 1,
+          "maxLength": 250,
+          "enum": [
+            "everyday",
+            "procedure"
+          ],
+          "default": "everyday"
+        },
+        "max_words": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Override the profile's word limit."
+        },
+        "max_gap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "default": 5,
+          "description": "Maximum intervening words for a likely subject and verb."
+        },
+        "keep": {
+          "type": "array",
+          "description": "Exact case-sensitive phrases that must appear, such as 'must not' or 'Friday'.",
+          "items": {
+            "type": "string",
+            "description": "A word or phrase.",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true
+        },
+        "original": {
+          "type": "string",
+          "description": "Earlier draft, if revising. Compare numbers, time words, modals and negation.",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "main_point": {
+          "type": "string",
+          "description": "Optional phrase expected in sentence one, matched as words ignoring case.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "expected_action": {
+          "type": "string",
+          "description": "Optional action phrase to look for anywhere, e.g. 'send the form'.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "known_terms": {
+          "type": "array",
+          "description": "Check for at least one familiar phrase near the start of sentence one.",
+          "items": {
+            "type": "string",
+            "description": "A word or phrase.",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true
+        },
+        "check_flow": {
+          "type": "boolean",
+          "default": false,
+          "description": "Look for a repeated content word linking adjacent sentences. May miss synonyms."
+        },
+        "heads": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "description": "Optional single-sentence dependency heads from a parser. One 1-based head per word, 0 for root. Use the tokens returned with include_tokens. Never invent a tree."
+        },
+        "include_tokens": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include the list of words for each sentence."
+        }
+      }
+    }
+  }
+]

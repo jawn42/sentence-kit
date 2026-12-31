@@ -1,0 +1,134 @@
+[
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "request",
+      "verb": "send",
+      "recipient": "Adrian",
+      "object": "the revised guide",
+      "deadline": "Friday"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "instruction",
+      "condition": "the total matches the invoice",
+      "verb": "click",
+      "object": "Submit",
+      "profile": "procedure"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "recommendation",
+      "subject": "we",
+      "verb": "split",
+      "object": "the step",
+      "reason": "it asks the tester to perform two actions"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Please fill the form I sent you this morning out."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Please fill out the form I sent you this morning.",
+      "original": "Please fill the form I sent you this morning out.",
+      "keep": [
+        "the form",
+        "this morning"
+      ]
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Every tester must review a project.",
+      "profile": "procedure"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Testers can submit the request on Monday.",
+      "original": "Testers must not submit the request before Friday.",
+      "keep": [
+        "must not",
+        "before Friday"
+      ]
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "The portal shows the invoice. The invoice lists each charge.",
+      "known_terms": [
+        "portal"
+      ],
+      "main_point": "invoice",
+      "check_flow": true
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Could you conduct a review of the form in order to confirm the total?",
+      "expected_action": "review the form"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Can I forward the draft to you and take a look?"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Send me the file and I’ll take a look."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "The editor opens the draft and have to sign in."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Do you know when does the workshop start?"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "It should help new volunteers."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "It should help new volunteers.",
+      "previous_text": "I made a short guide for the event."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "We reviewed the form.",
+      "heads": [
+        2,
+        0,
+        4,
+        2
+      ]
+    }
+  }
+]
