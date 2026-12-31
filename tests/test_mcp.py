@@ -1,11 +1,11 @@
 """Launch a real stdio subprocess and exercise discovery, calls, and errors."""
 import asyncio
-from importlib.util import find_spec
 import json
 import os
-from pathlib import Path
 import sys
 import unittest
+from importlib.util import find_spec
+from pathlib import Path
 
 from sentencekit import __version__, call
 from sentencekit.contracts import INSTRUCTIONS, TOOLS
@@ -16,10 +16,11 @@ from sentencekit.contracts import INSTRUCTIONS, TOOLS
 class MCPTests(unittest.TestCase):
     def test_native_fastmcp_client(self):
         from fastmcp import Client, FastMCP
+
         from sentencekit.server import mcp
 
         self.assertIsInstance(mcp, FastMCP)
-        cases = Path(__file__).resolve().parents[1] / "examples" / "calls.json"
+        cases = Path(__file__).resolve().parents[1] / "sentencekit" / "examples" / "calls.json"
 
         async def check_examples():
             async with Client(mcp) as client:
@@ -56,15 +57,42 @@ class MCPTests(unittest.TestCase):
                     self.assertFalse(tool.annotations.destructiveHint)
                     self.assertFalse(tool.annotations.openWorldHint)
                 for name, args in [
-                    ("check_sentence", {"text": "Every tester must review a project."}),
-                    ("make_sentence", {"intent": "request", "verb": "send", "recipient": "Adrian",
+                    ("check_sentence", {"text": "Every student must read a book."}),
+                    ("make_sentence", {"clauses": [
+                        {"intent": "statement", "subject": "I", "verb": "read", "object": "a book",
+                         "tense": "present", "aspect": "progressive"},
+                        {"intent": "invitation", "verb": "meet", "complement": "tomorrow"}]}),
+                    ("make_sentence", {"intent": "instruction", "condition": "the room is empty",
+                                       "actions": [{"verb": "close", "object": "the window"},
+                                                   {"verb": "lock", "object": "the door"}]}),
+                    ("make_sentence", {"intent": "request", "verb": "send", "recipient": "the editor",
                                        "object": "the guide", "deadline": "Friday"}),
                     ("check_sentence", {"text": "We reviewed the form.", "heads": [2, 0, 4, 2]}),
+                    ("check_sentence", {"text": "It’s worth noting that the ticket is open. Close the case.",
+                                        "style_checks": True, "preserve_voice": True,
+                                        "term_groups": [["ticket", "case"]]}),
+                    ("check_sentence", {"text": "The manager approves the plan. Select “Confirm”.",
+                                        "original": "The editor approves the plan. Select “OK”."}),
+                    ("make_sentence", {"intent": "statement", "subject": "The author",
+                                       "verb": "has the ability to edit", "style_checks": True}),
                 ]:
                     result = await client.call_tool(name, args)
                     self.assertFalse(result.isError)
                     self.assertEqual(result.structuredContent, call(name, args))
                     self.assertEqual(json.loads(result.content[0].text), result.structuredContent)
+                for args, status in [
+                    ({"intent": "statement", "verb": "decided"}, "reject"),
+                    ({"intent": "explanation", "statement": "The train stopped", "relation": "because"}, "reject"),
+                    ({"intent": "instruction", "verb": "conduct a review of", "object": "the draft"}, "repair"),
+                    ({"intent": "request", "verb": "utilize", "object": "the draft"}, "flag"),
+                    ({"intent": "statement", "subject": "we", "verb": "write",
+                      "tense": "past", "object": "the guide"}, "pass"),
+                ]:
+                    result = await client.call_tool("make_sentence", args)
+                    self.assertFalse(result.isError)
+                    self.assertEqual(result.structuredContent["status"], status)
+                    self.assertEqual(result.structuredContent, call("make_sentence", args))
+                    self.assertEqual(result.structuredContent["output"] is None, status in {"flag", "reject"})
                 for arg, expected in [
                     ({"text": "I’ll take a look."}, []),
                     ({"text": "Can I forward the report to you and take a look?"}, ["response"]),
@@ -83,10 +111,17 @@ class MCPTests(unittest.TestCase):
                     ("check_sentence", {"text": "Hi", "include_tokens": 1}),
                     ("check_sentence", {"text": "Hi", "max_gap": -1}),
                     ("check_sentence", {"text": "Hi", "extra": True}),
+                    ("check_sentence", {"text": "Hi", "style_checks": 1}),
+                    ("check_sentence", {"text": "Hi", "style_checks": True, "term_groups": [["one"]]}),
+                    ("check_sentence", {"text": "Hi", "style_checks": False, "term_groups": [["one", "two"]]}),
                     ("check_sentence", {"text": "We agree.", "heads": [0, 0]}),
-                    ("make_sentence", {"intent": "statement", "verb": "decided"}),
+                    ("make_sentence", {"intent": "statement", "verb": "decided", "negative": 1}),
+                    ("make_sentence", {"clauses": [{"verb": "wait"}]}),
+                    ("make_sentence", {"intent": "appreciation", "clauses": [{"intent": "appreciation"}]}),
+                    ("make_sentence", {"clauses": [{"intent": "instruction", "actions": [
+                        {"verb": "stop", "actor": "she"}, {"verb": "wait"}]}]}),
                 ]:
                     result = await client.call_tool(name, args)
-                    self.assertTrue(result.isError)
+                    self.assertTrue(result.isError, (name, args))
                 clean = await client.call_tool("check_sentence", {"text": "I agree."})
                 self.assertEqual(clean.structuredContent["findings"], [])

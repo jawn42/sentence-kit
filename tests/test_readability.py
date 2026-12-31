@@ -1,6 +1,6 @@
 import unittest
 
-from sentencekit.readability import metrics, tokenize
+from sentencekit.services.readability import metrics, tokenize
 
 
 def words(text):
@@ -27,9 +27,9 @@ class ReadabilityTests(unittest.TestCase):
         })
 
     def test_quotes_punctuation_and_offsets(self):
-        text = '  “Has Zoë checked v1.6?”  Yes!\n\n📌 Check your draft'
+        text = '  “Does the café use v2.1?”  Yes!\n\n📌 Check your draft'
         self.assertEqual(words(text), [
-            ["Has", "Zoë", "checked", "v1.6"], ["Yes"], ["Check", "your", "draft"],
+            ["Does", "the", "café", "use", "v2.1"], ["Yes"], ["Check", "your", "draft"],
         ])
         for sentence in tokenize(text):
             for word in sentence:
@@ -37,16 +37,16 @@ class ReadabilityTests(unittest.TestCase):
         self.assertEqual(tokenize(text)[2][0].start(), text.index("Check"))
 
     def test_abbreviations(self):
-        text = "Dr. Smith tested the U.S. portal, e.g., the form. Try it."
+        text = "Dr. Jane Smith tested the U.S. portal, e.g., the form. Try it."
         self.assertEqual(words(text), [
-            ["Dr", "Smith", "tested", "the", "U.S", "portal", "e.g", "the", "form"],
+            ["Dr", "Jane", "Smith", "tested", "the", "U.S", "portal", "e.g", "the", "form"],
             ["Try", "it"],
         ])
 
     def test_word_boundaries(self):
-        text = "Don't re-open UAT v1.6.2. It’s pre‑filled—check $1,250.30."
+        text = "Don't re-open PDF v2.3.4. It’s read‑only—check $1,250.30."
         self.assertEqual(words(text), [
-            ["Don't", "re-open", "UAT", "v1.6.2"], ["It’s", "pre‑filled", "check", "1,250.30"],
+            ["Don't", "re-open", "PDF", "v2.3.4"], ["It’s", "read‑only", "check", "1,250.30"],
         ])
 
     def test_separate_steps(self):

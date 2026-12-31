@@ -1,7 +1,7 @@
 import unittest
 
-from sentencekit.agreement import agreement_hints
-from sentencekit.readability import tokenize
+from sentencekit.services.agreement import agreement_hints
+from sentencekit.services.readability import tokenize
 
 
 def hints(text):

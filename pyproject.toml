@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentencekit"
+version = "1.5.0"
+description = "Local English sentence construction and review with two FastMCP tools"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastmcp>=3.4.18,<4",
+    "mcp>=1.29,<2",
+]
+
+[project.scripts]
+sentencekit = "sentencekit.__main__:main"
+sentencekit-mcp = "sentencekit.server:main"
+
+[tool.setuptools.packages.find]
+include = ["sentencekit", "sentencekit.*"]
+
+[tool.setuptools.package-data]
+"sentencekit.examples" = ["calls.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = ["ruff>=0.11,<1"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "I"]

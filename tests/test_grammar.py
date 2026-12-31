@@ -1,7 +1,7 @@
 import unittest
 
-from sentencekit.grammar import indirect_hints
-from sentencekit.readability import tokenize
+from sentencekit.services.grammar import indirect_hints
+from sentencekit.services.readability import tokenize
 
 
 def hints(text):

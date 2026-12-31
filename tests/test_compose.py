@@ -1,6 +1,6 @@
 import unittest
 
-from sentencekit.compose import compose
+from sentencekit.services.compose import compose
 
 
 class CompositionTests(unittest.TestCase):
@@ -10,8 +10,8 @@ class CompositionTests(unittest.TestCase):
             (dict(subject="I", verb="reviewed", object="the document"), "I reviewed the document."),
             (dict(subject="The instructions", verb="are", complement="confusing"),
              "The instructions are confusing."),
-            (dict(subject="I", verb="sent", recipient="Adrian", object="the document"),
-             "I sent Adrian the document."),
+            (dict(subject="I", verb="sent", recipient="the editor", object="the document"),
+             "I sent the editor the document."),
             (dict(subject="We", verb="found", object="the instructions", complement="confusing"),
              "We found the instructions confusing."),
         ]:
@@ -20,9 +20,9 @@ class CompositionTests(unittest.TestCase):
 
     def test_request(self):
         self.assertEqual(
-            compose(intent="request", verb="send", recipient="Adrian", object="the ROS guide",
+            compose(intent="request", verb="send", recipient="the editor", object="the travel guide",
                     deadline="Friday", condition="The guide is ready"),
-            "If the guide is ready, could you send Adrian the ROS guide by Friday?",
+            "If the guide is ready, could you send the editor the travel guide by Friday?",
         )
 
     def test_instruction(self):
@@ -42,15 +42,15 @@ class CompositionTests(unittest.TestCase):
             "I recommend that we keep the guide because it explains the process.",
         )
         self.assertEqual(
-            compose(intent="uncertainty", subject="IOB", verb="agreed", contrast="I need to check"),
-            "I think IOB agreed, but I need to check.",
+            compose(intent="uncertainty", subject="the team", verb="agreed", contrast="I need to check"),
+            "I think the team agreed, but I need to check.",
         )
 
     def test_preserve_case_names_and_numbers(self):
         self.assertEqual(
-            compose(intent="statement", subject="iOS", verb="supports", object="v1.6",
-                    consequence="Dr. Lee can start"),
-            "iOS supports v1.6, so Dr. Lee can start.",
+            compose(intent="statement", subject="iOS", verb="supports", object="v2.3",
+                    consequence="Dr. Jane Smith can start"),
+            "iOS supports v2.3, so Dr. Jane Smith can start.",
         )
 
     def test_deadline(self):
@@ -63,8 +63,8 @@ class CompositionTests(unittest.TestCase):
 
     def test_contractions(self):
         self.assertEqual(
-            compose(intent="instruction", verb="Don’t sign", object="Adrian’s form", condition="It's incomplete"),
-            "If it's incomplete, don’t sign Adrian’s form.",
+            compose(intent="instruction", verb="Don’t sign", object="the editor’s form", condition="It's incomplete"),
+            "If it's incomplete, don’t sign the editor’s form.",
         )
         self.assertEqual(
             compose(intent="statement", subject="I", verb="don't know", reason="We’ve just started"),
@@ -78,19 +78,19 @@ class CompositionTests(unittest.TestCase):
                          "I filled it out.")
         self.assertEqual(compose(intent="request", verb="look at", object="it"),
                          "Could you look at it?")
-        self.assertEqual(compose(intent="instruction", verb="send", object="it", complement="to Adrian"),
-                         "Send it to Adrian.")
+        self.assertEqual(compose(intent="instruction", verb="send", object="it", complement="to the editor"),
+                         "Send it to the editor.")
 
     def test_invalid_inputs(self):
         base = dict(intent="statement", subject="I", verb="sent")
         for override in [
             dict(intent="other"), dict(verb=" "), dict(subject=""), dict(intent="request"),
-            dict(intent="instruction"), dict(object=None), dict(recipient="Adrian"),
+            dict(intent="instruction"), dict(object=None), dict(recipient="the editor"),
             dict(intent="request", subject="", verb="Could you call"),
             dict(intent="recommendation", verb="to send"), dict(deadline="by"),
-            dict(recipient="to Adrian", object="a note"),
-            dict(recipient="Adrian", object="it"),
-            dict(recipient="Adrian", object="a note", complement="late"),
+            dict(recipient="to the editor", object="a note"),
+            dict(recipient="the editor", object="it"),
+            dict(recipient="the editor", object="a note", complement="late"),
             dict(reason="it helps", contrast="you disagree"),
             dict(condition="if ready"), dict(consequence="so we can start"),
             dict(reason="because"), dict(contrast="but we can try"),

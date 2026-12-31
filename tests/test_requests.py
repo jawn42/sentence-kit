@@ -1,7 +1,7 @@
 import unittest
 
-from sentencekit.readability import tokenize
-from sentencekit.requests import response_hints
+from sentencekit.services.readability import tokenize
+from sentencekit.services.requests import response_hints
 
 
 def hints(text):
@@ -19,7 +19,7 @@ class ResponseTests(unittest.TestCase):
             "Can I send you a sample and have you take a look?",
             "Can I show you the data and could you take a look for me?",
             "If time permits, would you take a quick look at the draft by Friday?",
-            "Could you handle this?", "Please look into it.", "Sam, please advise.",
+            "Could you handle this?", "Please look into it.", "Team, please advise.",
         ]:
             with self.subTest(text):
                 found = hints(text)
@@ -71,7 +71,7 @@ class ResponseTests(unittest.TestCase):
             "He asked, could you take a look?", "The team didn't have any thoughts.",
             "The editor repeated “Please advise.”", '"Could you take a look?" she asked.',
             "‘Any thoughts?’", "The note read 'Please advise.'", "She said “All done. Any thoughts?”",
-            "Sam wrote: Please look into it.", "They can handle this.",
+            "The editor wrote: Please look into it.", "They can handle this.",
         ]:
             with self.subTest(text):
                 self.assertEqual(hints(text), [])

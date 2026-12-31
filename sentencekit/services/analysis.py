@@ -1,0 +1,149 @@
+"""Shared text analysis for both offline tools."""
+
+import re
+
+from .agreement import agreement_hints
+from .grammar import indirect_hints
+from .inflection import agreement_conflict, is_supported_base
+from .readability import metrics, tokenize
+from .references import check_reference
+from .requests import response_hints
+from .revision import changes, revision_hints
+from .rules import contains_literal, flow_hint, local_hints, term_in
+from .style import _mask, style_hints
+from .syntax import analyze
+
+
+def _candidate(text, words, link, keep):
+    """Offer one reversible particle move, only in a simple unpunctuated span."""
+    if link["kind"] != "verb_particle" or link["intervening"] < 5:
+        return None
+    verb = words[link["left"]]
+    particle = words[link["right"]]
+    between = text[verb.end():particle.start()]
+    expected = " " + " ".join(m[0] for m in words[link["left"]+1:link["right"]]) + " "
+    if between != expected or not particle[0].islower():
+        return None
+    result = text[:verb.end()] + " " + particle[0] + between[:-1] + text[particle.end():]
+    if all(contains_literal(result, phrase) for phrase in keep):
+        return result
+
+
+def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=(), original=None,
+                 main_point=None, expected_action=None, known_terms=(), check_flow=False, heads=None,
+                 include_tokens=False, previous_text=None, style_checks=False, preserve_voice=True, term_groups=()):
+    groups = tokenize(text)
+    if not groups:
+        raise ValueError("Supply at least one word of English text.")
+    if len(groups) > 50:
+        raise ValueError("Check no more than 50 sentences at a time.")
+    if heads is not None and len(groups) != 1:
+        raise ValueError("Supply heads for exactly one sentence at a time.")
+    limit = max_words if max_words is not None else (20 if profile == "procedure" else 25)
+    rows, findings = [], []
+    report = {"text": text, "metrics": metrics(groups), "sentences": rows, "findings": findings}
+    context = tokenize(previous_text) if previous_text else []
+
+    def add(rule, suggestion, kind="review", span=None, sentence=None):
+        issue = {"rule": rule, "kind": kind, "suggestion": suggestion}
+        if sentence is not None:
+            issue["sentence"] = sentence
+        if span is not None:
+            issue.update(span=span, quote=text[span[0]:span[1]])
+        findings.append(issue)
+
+    if keep:
+        missing = [phrase for phrase in keep if not contains_literal(text, phrase)]
+        report["missing_required"] = missing
+        for phrase in missing:
+            add("missing_required", f"Restore the required wording “{phrase}” or confirm a change.", "constraint")
+    if original is not None:
+        differences = changes(original, text, preserve_voice=preserve_voice)
+        report["changed_markers"] = differences
+        for hint in revision_hints(differences):
+            add(**hint)
+    if main_point and not term_in(main_point, groups[0]):
+        add("main_point", f"Sentence one lacks “{main_point}”. Check whether the purpose is clear up front.", sentence=1)
+    if expected_action and not any(term_in(expected_action, ws) for ws in groups):
+        add("expected_action", f"The phrase “{expected_action}” is absent. Can the reader tell what to do?")
+    if known_terms and not any(term_in(t, groups[0], first=5) for t in known_terms):
+        add("familiar_start", "No supplied familiar term begins in the first five words. "
+            "Would a known topic help the reader?", sentence=1)
+
+    masked = _mask(text, keep)
+    for number, group in enumerate(groups, 1):
+        words = [m[0] for m in group]
+        row = {"number": number, "words": len(words)}
+        rows.append(row)
+        if include_tokens or heads is not None:
+            row["tokens"] = words
+        if len(words) > limit:
+            add("length", f"{len(words)} words exceed the {limit}-word target. Consider a break at a change of idea.",
+                "measurement", [group[0].start(), group[-1].end()], number)
+        result = analyze(words, gap_limit=max_gap, heads=heads)
+        if result["tree"] is not None:
+            row["supplied_tree"] = result["tree"]
+        for link in result["links"]:
+            i, j = link["left"], link["right"]
+            row.setdefault("likely_links", []).append({
+                "kind": link["kind"], "pair": [words[i], words[j]], "positions": [i+1, j+1],
+                "distance": link["distance"], "intervening": link["intervening"],
+            })
+            if link["flag"] and "\0" not in masked[group[i].start():group[j].end()]:
+                add(link["kind"], link["advice"], span=[group[i].start(), group[j].end()], sentence=number)
+                if len(groups) == 1 and (candidate := _candidate(text, group, link, keep)):
+                    findings[-1]["candidate"] = candidate
+        start, end = group[0].start(), group[-1].end()
+        surface = masked[start:end]
+        if match := re.match(r"(please|kindly|could|would|should|can|must|will|we|you|they|i) +\1\b", surface, re.I):
+            add("repeated_opening_word", "Was the opening word repeated for emphasis?",
+                sentence=number, span=[start, start + match.end()])
+        # A complete copular statement followed by a bare command is a common
+        # comma splice. Leave lists, introductory phrases and quotations alone.
+        if surface.count(",") == 1 and "\0" not in surface:
+            left, right = surface.lower().split(",")
+            if (re.fullmatch(r"(?:(?:the|a|an|my|our|your|this|that)(?: +[a-z-]+){1,3}|it|they|we|you|i)"
+                             r" +(?:is|are|was|were|am) +(?:not +)?[a-z-]+", left)
+                    and (command := re.match(r" +(?:please +)?([a-z]+) +(?:a|an|the|it|them|your|my|our|me)\b", right))
+                    and is_supported_base(command[1])):
+                comma = start + len(left)
+                add("comma_splice", "Check whether the command should start a new sentence.",
+                    sentence=number, span=[comma, comma+1])
+        if (len(group) > 1 and re.match(r"^\w+ +\w+\b", surface)
+                and agreement_conflict(words[0], words[1])):
+            add("subject_verb_agreement", "Check the verb form against the opening subject.",
+                sentence=number, span=[group[1].start(), group[1].end()])
+        for duplicate in re.finditer(r"(?<![\w-])(the|an?) +\1(?![\w-])", surface, re.I):
+            first, second = duplicate[0].split()
+            if first.isupper() or not second.islower() or (duplicate.start() and not first.islower()):
+                continue
+            add("duplicate_word", "Check for a repeated article.", sentence=number,
+                span=[start + duplicate.start(), start + duplicate.end()])
+        if (len(group) > 1 and not words[-1].isupper() and
+                (tail := re.search(r"\b(?:because|unless|but|if|and then|and|or)$", surface, re.I))):
+            add("unfinished_clause", "Complete the clause or remove the connector.", sentence=number,
+                span=[start + tail.start(), end])
+        for hint in local_hints(group, profile, keep=keep):
+            add(**hint, sentence=number)
+        for check in (agreement_hints, indirect_hints, response_hints):
+            for hint in check(group):
+                add(**hint, sentence=number)
+        previous = groups[number-2] if number > 1 else (context[-1] if context else None)
+        reference, link = check_reference(group, previous)
+        if reference:
+            add(**reference, sentence=number)
+        if link:
+            report.setdefault("likely_references", []).append({
+                "sentence": number, "source": "text" if number > 1 else "previous_text",
+                "source_sentence": number-1 if number > 1 else len(context), **link,
+            })
+        if check_flow and not link and number > 1 and (hint := flow_hint(previous, group)):
+            add(**hint, sentence=number)
+    if style_checks:
+        for hint in style_hints(groups, keep=keep, profile=profile, preserve_voice=preserve_voice,
+                                term_groups=term_groups, previous=context[-1] if context else None):
+            add(**hint)
+    if len(findings) > 40:
+        report["omitted_findings"] = len(findings) - 40
+        del findings[40:]
+    return report

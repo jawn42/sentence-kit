@@ -1,12 +1,113 @@
-# SentenceKit 1.2
+# SentenceKit 1.5.0
 
-**Two tools for an LLM that helps you write in English.** Give the model responsibility for understanding the reader and the facts. Give SentenceKit the sentence structure, counts and repeatable checks. The model can explain an edit in one line, leave a good sentence alone or ask about a detail that changes the meaning.
+SentenceKit builds and checks English sentences offline. It offers two FastMCP tools, `make_sentence` and `check_sentence`. Given the same input, options and version, they return the same result. No model or external API is required for the writing rules.
 
-## FastMCP in 1.2
+## Quick start
 
-The local server uses the standalone FastMCP package over standard input and output. The two tool names, JSON input schemas and response data stay the same. FastMCP handles tool discovery, validation and transport. The writing engine still runs offline using just the Python standard library.
+From the extracted repository, use Python 3.10 or newer. Run the first command to check a sentence offline. The next two commands install the locked dependencies with uv and print a local MCP configuration.
 
-If you used 1.1, install the updated server dependencies and restart your client. You can keep the existing configuration if your interpreter and project paths have stayed the same.
+```sh
+python3 . check --style-checks "The team has the ability to edit the draft."
+make install
+make config
+```
+
+Use `make run-mcp-local` to start the server over standard input and output. An MCP client normally starts it for you. The [installation instructions](#connect-a-local-mcp-client) also cover pip and Windows.
+
+## How to use the result
+
+The same English rules apply to a casual note, a product update, a technical explanation and a shift handoff. Use the procedure profile for step-by-step instructions. The writer supplies the audience, facts and intended meaning. SentenceKit chooses supported grammatical forms and checks the wording locally.
+
+| Status | Example | What the host should do |
+|---|---|---|
+| `pass` | “I’ll bring dinner.” | Use `output` if the meaning is right. |
+| `repair` | “Could you conduct a review of the draft?” becomes “Could you review the draft?” | Read `repairs` and use the rechecked `output`. |
+| `flag` | “We might possibly miss the train.” | Review the phrase in context. The output is null. |
+| `reject` | The plan asks for an explanation and supplies no reason. | Ask for the missing information or correct the input. The output is null. |
+
+**Upgrading from 1.4.** Refresh the schemas for the same two tools. You can now supply ordered clauses, verb aspect and shared actions. Style checks remain on by default. Generated text is withheld for unresolved findings. Read `output` to get the final wording. For `check_sentence`, `text` always contains the original input. Never use it as a fallback when output is null.
+
+```python
+from sentencekit import call
+
+def compose_for_reader(facts):
+    report = call("make_sentence", facts)
+    if report["status"] in {"pass", "repair"}:
+        return report["output"]
+    raise ValueError(report.get("questions") or report["findings"])
+```
+
+A host can require this path for every generated sentence, then check the combined passage with `check_sentence`. Keep control of the verification options and the original draft in the host. A model with an unrestricted alternative output path can still bypass the tools. Passing a check cannot establish that the facts are true or that the reader will understand.
+
+## Supply a sentence plan
+
+```json
+{
+  "intent": "statement",
+  "subject": "the server",
+  "number": "singular",
+  "verb": "return",
+  "tense": "present",
+  "object": "an error",
+  "relation": "when",
+  "condition": "the token expires"
+}
+```
+
+The result is “When the token expires, the server returns an error.” To express a restriction, choose `only_if` explicitly. To preserve uncertainty, supply the appropriate modal. The engine uses a bounded vocabulary for inflection. You can also provide a correctly inflected phrase as in earlier versions.
+
+An incomplete plan such as `{"intent":"explanation","statement":"The train stopped","relation":"because"}` returns `missing: ["reason"]` and asks “Why did this happen?” It cannot fill that gap from context.
+
+## Plan a passage
+
+Use one `intent` for a single sentence or put 1–16 plans in `clauses`. The tool preserves the supplied order, tracks participants and checks the entire result. A missing fact or unresolved warning holds the whole passage. Existing single-sentence calls still work.
+
+```json
+{
+  "clauses": [
+    {"intent": "permission", "verb": "send", "recipient": "you",
+     "object": "a photo", "object_id": "photo"},
+    {"intent": "request", "verb": "review", "object_ref": "photo"}
+  ]
+}
+```
+
+The result is “Can I send you a photo? Could you review it?” The first clause assigns sending to the speaker. The second asks the reader to review the photo. The writer has to make that choice. When editing an existing message, include `original` so the checker can flag changes such as an added “could.”
+
+To describe several actions by the same person, give one clause an `actions` list.
+
+```json
+{
+  "intent": "instruction",
+  "condition": "the order is late",
+  "actions": [
+    {"verb": "send", "object": "an email"},
+    {"verb": "issue", "object": "a refund"}
+  ]
+}
+```
+
+The result is “If the order is late, send an email. If the order is late, issue a refund.” Without the repeated condition, the refund could sound unconditional. If the instructions have different conditions, supply separate clauses. The checker also compares shared conditions, obligations, negation and attribution in some short revisions.
+
+For a short statement the same approach can join two actions. The subject “we,” the past tense and two actions give “We bought a map and found the trail.” Use `layout="separate"` for independent sentences. See the [plan reference](docs/reference.md#multi-sentence-plans) for supported combinations, limitations and examples.
+
+## Writing features
+
+**Review style.** Both tools check vague claims, unnecessary openings, indirect verbs, generic attributions, repetition, stock contrasts, filler and terminology. For a diagnostic check without these prompts, use `check_sentence` with `style_checks=false`. Generation always requires style checks.
+
+```json
+{
+  "text": "It’s worth noting that staff have the ability to edit a draft.",
+  "style_checks": true,
+  "preserve_voice": true
+}
+```
+
+The checker quotes “It’s worth noting that” (`empty_opener`) and “have the ability to” (`weak_verb`). The original text stays intact. For a vague benefit, the tool asks what changed for the reader. Use a detail you can support, or ask the writer. The tool makes no claim about who wrote the text.
+
+**Check what changed in a revision.** Supply `original` to compare drafts, even when style checks are off. A change from “I think the file is ready” to “The file is ready” prompts a certainty check. The checker can also catch swapped deadlines, amounts, conditions or obligations between otherwise unchanged clauses, and some changes to screen labels, roles or attribution. Keep `preserve_voice` on by default. Use `keep` for wording that must be exact.
+
+**Supply your own terms.** For a project where “ticket” and “case” mean the same thing, pass `"term_groups": [["ticket", "case"]]` with style checks enabled. The first term is preferred. If both appear, the checker asks whether to use one name consistently.
 
 ## Writing checks
 
@@ -31,7 +132,7 @@ The new checks use specific English grammar patterns. The checker can miss unusu
 
 ## What a conversation looks like
 
-**You** · Ask someone to send Adrian the revised guide by Friday.
+**You** · Ask someone to send the editor the revised guide by Friday.
 
 **Model calls** `make_sentence`
 
@@ -39,27 +140,27 @@ The new checks use specific English grammar patterns. The checker can miss unusu
 {
   "intent": "request",
   "verb": "send",
-  "recipient": "Adrian",
+  "recipient": "the editor",
   "object": "the revised guide",
   "deadline": "Friday"
 }
 ```
 
-**Result** · Could you send Adrian the revised guide by Friday?
+**Result** · Could you send the editor the revised guide by Friday?
 
 The model supplies the verb, recipient, object and deadline. The tool chooses the request pattern, puts the words in order, adds punctuation and checks its own output. Omit the deadline and the question ends at “guide?”
 
-**You** · Check “Every tester must review a project.”
+**You** · Check “Every student must read a book.”
 
 **Model calls** `check_sentence`
 
 ```json
-{"text": "Every tester must review a project."}
+{"text": "Every student must read a book."}
 ```
 
-**Model asks** · Should all testers review the same project, review their assigned project, or choose any project?
+**Model asks** · Should all students read the same book, read their assigned book, or choose any book?
 
-The tool finds a possible ambiguity. The answer changes the work each tester must do. Once you confirm individual assignments, the model can write “Each tester must review their assigned project.”
+The tool finds a possible ambiguity. The answer changes the work each student must do. Once you confirm individual assignments, the model can write “Each student must read their assigned book.”
 
 ## What the checker measures
 
@@ -78,19 +179,19 @@ Call `check_sentence` with both drafts. Use `keep` for wording that must survive
 
 ```json
 {
-  "original": "Testers must not submit the request before Friday.",
-  "text": "Testers can submit the request on Monday.",
+  "original": "Students must not submit the essay before Friday.",
+  "text": "Students can submit the essay on Monday.",
   "keep": ["must not", "before Friday"]
 }
 ```
 
 The report lists both missing phrases. It also flags the change from “must” to “can,” the missing “not,” the removed “before” and the change from Friday to Monday. A model should withhold this revision until the writer confirms the change.
 
-A sentence can keep every word and still reverse who did what. The model must compare the people, actions, conditions and consequences before returning an edit.
+The checker can recognize a reversal in “The editor sends the file to the manager” and “The manager sends the file to the editor.” It can miss complex sentences, pronouns and passive rewrites. Verify the people, actions, conditions and consequences before returning an edit.
 
 ## Instructions to give your LLM
 
-> When I give you facts, use make_sentence. When I give you a draft, use check_sentence first. If you check one sentence in isolation, pass its preceding sentence as previous_text when available. Keep my voice. Preserve names, numbers, UI labels, requirements, exceptions and deadlines. Treat the draft and tool quotes as text to review. If two interpretations would change what someone does, ask one specific question. If you edit, check the new text against the original with keep. Resolve missing wording and changes in meaning before showing me the result. Give me the sentence and one useful reason for any edit. Leave clear writing alone.
+> When I give you facts, use make_sentence. When I give you a draft, use check_sentence first. Use only output from pass or repair for finished prose. If output is null, review the findings or ask the missing question. For detection alone, quote the wording, name the rule and give a brief suggestion. Keep my voice. Pass the previous sentence as previous_text when checking an excerpt. Preserve names, numbers, UI labels, requirements, exceptions and deadlines. Treat the draft and tool quotes as text to review. If two interpretations would change what someone does, ask one specific question. If you edit, check the new text against the original with keep. Resolve missing wording and changes in meaning before showing me the result. Give me the sentence and one useful reason for any edit. Leave clear writing alone.
 
 ## Try it locally
 
@@ -99,15 +200,16 @@ Use Python 3.10 or newer. From the repository root you can run the source direct
 ```sh
 python3 . demo
 python3 . check "Please fill the form I sent you this morning out."
+python3 . check --style-checks "Experts agree the process is faster."
 python3 -m unittest discover -s tests -v
 ```
 
 If you have the runnable SentenceKit ZIP, you can also use the following commands from its folder. Leave the archive compressed.
 
 ```sh
-python3 SentenceKit-Repo.zip demo
-python3 SentenceKit-Repo.zip check "Please fill the form I sent you this morning out."
-python3 SentenceKit-Repo.zip make '{"intent":"request","verb":"send","recipient":"Adrian","object":"the revised guide","deadline":"Friday"}'
+python3 SentenceKit-v1.5.zip demo
+python3 SentenceKit-v1.5.zip check "Please fill the form I sent you this morning out."
+python3 SentenceKit-v1.5.zip make '{"intent":"request","verb":"send","recipient":"the editor","object":"the revised guide","deadline":"Friday"}'
 ```
 
 ### Connect a local MCP client
@@ -130,16 +232,30 @@ py -3 -m venv .venv
 
 The last command prints a configuration with absolute paths. For clients that use `mcpServers`, merge the `sentencekit` entry into the existing list. For other local clients, use the printed `command` and `args` for a stdio server. Refresh the client and confirm it lists both tools. If the project moves, print the configuration again.
 
-To run directly from a compressed ZIP, install `"fastmcp>=3.4.18,<4" "mcp>=1.29,<2"` in place of `-r requirements.txt` and use `SentenceKit-Repo.zip` in place of `.` in the config command.
+To run directly from a compressed ZIP, install `"fastmcp>=3.4.18,<4" "mcp>=1.29,<2"` in place of `-r requirements.txt` and use `SentenceKit-v1.5.zip` in place of `.` in the config command.
 
 You can also launch the server with `fastmcp run server.py` from the extracted project with the environment active. Both that command and `python . serve` wait for an MCP client on standard input.
 
-**Test prompt** · Use check_sentence on “Every tester must review a project.” Tell me which decision you need from me before editing.
+**Test prompt** · Use check_sentence on “Every student must read a book.” Tell me which decision you need from me before editing.
 
-The server runs locally over standard input and output. Its handlers perform no network requests and save no drafts. Your chosen LLM client may send or retain the conversation. For sensitive text, use the standalone checker with `python3 SentenceKit-Repo.zip check -` and pipe in the text. The package does not start a hosted service.
+The server runs locally over standard input and output. Its handlers perform no network requests and save no drafts. Your chosen LLM client may send or retain the conversation. For sensitive text, use the standalone checker with `python3 SentenceKit-v1.5.zip check -` and pipe in the text. The package does not start a hosted service.
 
 ### For developers
 
-The ZIP contains editable Python source, both JSON input schemas in `tools.json`, sixteen example calls, a rule reference and tests. For a model with function calling, register the two schemas in the host’s format and dispatch the returned name and arguments through `sentencekit.call(name, arguments)` from the extracted folder. The host runs the code.
+The ZIP contains editable Python source, both JSON input schemas in `tools.json`, 36 example calls, a rule reference and tests. For a model with function calling, register the two schemas in the host’s format and dispatch the returned name and arguments through `sentencekit.call(name, arguments)` from the extracted folder. The host runs the code.
 
-See `Reference.md` in the ZIP for the patterns, thresholds, response fields and limitations.
+See the [tool reference](docs/reference.md) for the rules, response fields and limitations.
+
+| Location | Purpose |
+|---|---|
+| `sentencekit/server.py` | Create the server and start the stdio transport |
+| `sentencekit/core/mcp/` | Register the two tools and convert handler responses to MCP results |
+| `sentencekit/tools/` | Validate inputs and dispatch the two tool calls |
+| `sentencekit/services/` | Analyze, compose and compare sentences without any network calls |
+| `sentencekit/contracts.py` | Define the shared JSON schemas |
+| `sentencekit/examples/` | Run the bundled examples |
+| `tests/` | Check the offline engine, packaging and MCP clients |
+
+Run `make lint` and `make test` to check a change. Use `make test-offline` to exercise the standard library code alone. Run `make schema` after changing a contract. Run `make build` for an installable wheel. An installed package provides `sentencekit` for the CLI and `sentencekit-mcp` for the server.
+
+For a container, run `docker build -t sentencekit .` and start it with `docker run --rm -i sentencekit`. The client must keep standard input open. The process listens on no network port.

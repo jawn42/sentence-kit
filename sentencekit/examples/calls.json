@@ -1,0 +1,380 @@
+[
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "request",
+      "verb": "send",
+      "recipient": "the editor",
+      "object": "the revised guide",
+      "deadline": "Friday"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "instruction",
+      "condition": "the total matches the invoice",
+      "verb": "click",
+      "object": "Submit",
+      "profile": "procedure"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "recommendation",
+      "subject": "we",
+      "verb": "split",
+      "object": "the step",
+      "reason": "it asks the reader to perform two actions"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Please fill the form I sent you this morning out."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Please fill out the form I sent you this morning.",
+      "original": "Please fill the form I sent you this morning out.",
+      "keep": [
+        "the form",
+        "this morning"
+      ]
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Every student must read a book.",
+      "profile": "procedure"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Students can submit the essay on Monday.",
+      "original": "Students must not submit the essay before Friday.",
+      "keep": [
+        "must not",
+        "before Friday"
+      ]
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "The portal shows the invoice. The invoice lists each charge.",
+      "known_terms": [
+        "portal"
+      ],
+      "main_point": "invoice",
+      "check_flow": true
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Could you conduct a review of the form in order to confirm the total?",
+      "expected_action": "review the form"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Can I forward the draft to you and take a look?"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Send me the file and I’ll take a look."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "The editor opens the draft and have to sign in."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Do you know when does the workshop start?"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "It should help new volunteers."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "It should help new volunteers.",
+      "previous_text": "I made a short guide for the event."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "It’s worth noting that staff have the ability to edit a draft.",
+      "style_checks": true
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "The site displays the receipt. The portal lists the payment date.",
+      "style_checks": true,
+      "term_groups": [
+        [
+          "portal",
+          "site"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "original": "I think the file is ready. The editor sends the proof to the manager. Click “Print”.",
+      "text": "The file is ready. The manager sends the proof to the editor. Click “Publish”.",
+      "preserve_voice": true
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "statement",
+      "subject": "The team",
+      "verb": "performs",
+      "object": "an evaluation of the proposal",
+      "style_checks": true
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "explanation",
+      "statement": "The train stopped",
+      "relation": "because"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "explanation",
+      "statement": "The train stopped",
+      "reason": "the signal was red"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "statement",
+      "subject": "the server",
+      "verb": "return",
+      "object": "an error",
+      "tense": "present",
+      "number": "singular",
+      "condition": "the token expires",
+      "relation": "when"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "statement",
+      "subject": "we",
+      "verb": "ship",
+      "object": "the update",
+      "modal": "may",
+      "condition": "the tests pass",
+      "relation": "only_if"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "instruction",
+      "verb": "record",
+      "object": "the delivery time",
+      "condition": "the truck arrives",
+      "relation": "when",
+      "profile": "procedure"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "statement",
+      "subject": "I",
+      "verb": "work",
+      "tense": "past",
+      "negative": true,
+      "contract": true,
+      "complement": "yesterday"
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "request",
+      "verb": "conduct a review of",
+      "object": "the draft"
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "We might possibly miss the train."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "Sign the form by Friday. Pay the fee by Monday.",
+      "original": "Sign the form by Monday. Pay the fee by Friday."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "We reviewed the form.",
+      "heads": [
+        2,
+        0,
+        4,
+        2
+      ]
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "clauses": [
+        {
+          "intent": "permission",
+          "verb": "send",
+          "recipient": "you",
+          "object": "a photo",
+          "object_id": "photo"
+        },
+        {
+          "intent": "request",
+          "verb": "review",
+          "object_ref": "photo"
+        }
+      ]
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "instruction",
+      "condition": "the order is late",
+      "actions": [
+        {
+          "verb": "send",
+          "object": "an email"
+        },
+        {
+          "verb": "issue",
+          "object": "a refund"
+        }
+      ]
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "statement",
+      "subject": "we",
+      "tense": "past",
+      "actions": [
+        {
+          "verb": "buy",
+          "object": "a map"
+        },
+        {
+          "verb": "find",
+          "object": "the trail"
+        }
+      ]
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "intent": "invitation",
+      "verb": "show",
+      "recipient": "them",
+      "how": [
+        {
+          "subject": "the pump",
+          "number": "singular",
+          "verb": "work",
+          "tense": "present"
+        },
+        {
+          "subject": "we",
+          "verb": "test",
+          "tense": "present",
+          "object": "it"
+        }
+      ]
+    }
+  },
+  {
+    "name": "make_sentence",
+    "arguments": {
+      "clauses": [
+        {
+          "intent": "statement",
+          "subject": "I",
+          "verb": "wait",
+          "tense": "present",
+          "aspect": "perfect_progressive",
+          "complement": "for the bus"
+        },
+        {
+          "intent": "request",
+          "verb": "send",
+          "recipient": "me",
+          "object": "the timetable",
+          "qualification": "if you can",
+          "polite": true
+        },
+        {
+          "intent": "purpose",
+          "subject": "the timetable",
+          "verb": "help",
+          "recipient": "me",
+          "action": "plan my trip",
+          "modal": "will"
+        },
+        {
+          "intent": "appreciation"
+        }
+      ]
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "original": "If the order is late, send an email and issue a refund.",
+      "text": "If the order is late, send an email. Issue a refund."
+    }
+  },
+  {
+    "name": "check_sentence",
+    "arguments": {
+      "text": "We performed an inspection of the roof."
+    }
+  }
+]

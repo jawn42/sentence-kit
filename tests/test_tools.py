@@ -1,12 +1,11 @@
 """Acceptance tests for the public tool contracts."""
 import json
-from pathlib import Path
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from sentencekit import call, check_sentence, make_sentence
-
 
 ROOT = Path(__file__).resolve().parents[1]
 A = "Please fill the form I sent you this morning out."
@@ -42,12 +41,12 @@ class AcceptanceTests(unittest.TestCase):
             self.assertNotIn("verb_particle", rules(text))
 
     def test_ambiguity(self):
-        report = check_sentence("Every tester must review a project.")
+        report = check_sentence("Every student must read a book.")
         self.assertEqual(report["findings"][0]["rule"], "assignment_scope")
         self.assertNotIn("candidate", report["findings"][0])
-        for item in ["their assigned project", "the same project", "a different project",
-                     "one of the projects", "an assigned project"]:
-            self.assertNotIn("assignment_scope", rules(f"Every tester must review {item}."))
+        for item in ["their assigned book", "the same book", "a different book",
+                     "one of the books", "an assigned book"]:
+            self.assertNotIn("assignment_scope", rules(f"Every student must read {item}."))
 
     def test_offsets(self):
         text = "📝 Vérifiez.  Could you conduct a review of the plan in order to confirm the total?"
@@ -84,19 +83,19 @@ class AcceptanceTests(unittest.TestCase):
         self.assertIn("response", rules("Any thoughts?"))
 
     def test_flow_is_optional(self):
-        text = "The portal shows the budget. The reviewer approves each payment."
+        text = "The bakery sells bread. The museum opens at noon."
         self.assertEqual(rules(text), [])
         self.assertIn("flow", rules(text, check_flow=True))
-        connected = ("ROS helps us understand what a customer needs. "
-                     "Those requirements determine how we configure BOSS. "
-                     "That configuration determines what the customer sees in the portal. "
-                     "The portal experience is what we ask the customer to test before launch.")
+        connected = ("A library card lets you borrow books. "
+                     "Those books have a due date. "
+                     "That date appears on your receipt. "
+                     "The receipt also lists your renewals.")
         self.assertNotIn("flow", rules(connected, check_flow=True))
 
     def test_preservation(self):
-        result = check_sentence("Review v1.60 with John on Monday. The limit is 1,200 or 2.50.",
-                                keep=["John", "v1.6", "john", "Friday", "200", "50", "1,200"])
-        self.assertEqual(result["missing_required"], ["v1.6", "john", "Friday", "200", "50"])
+        result = check_sentence("Open the Draft folder for v2.30 on Monday. The limit is 1,200 or 2.50.",
+                                keep=["Draft", "v2.3", "draft", "Friday", "200", "50", "1,200"])
+        self.assertEqual(result["missing_required"], ["v2.3", "draft", "Friday", "200", "50"])
         self.assertTrue(all(issue["kind"] == "constraint" for issue in result["findings"]))
 
     def test_changes(self):
@@ -142,6 +141,53 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(len(result["findings"]), 40)
         self.assertEqual(result["omitted_findings"], 10)
 
+    def test_default_style_review(self):
+        for text, code in [
+            ("It’s worth noting that delivery takes a day.", "empty_opener"),
+            ("The team has the ability to edit a draft.", "weak_verb"),
+            ("She made a decision.", "weak_verb"),
+            ("The tool empowers staff to streamline the process.", "inflated_language"),
+            ("Our robust and streamlined approach works.", "inflated_language"),
+            ("Experts agree that the new system is faster.", "vague_attribution"),
+            ("We launched a site, underscoring our commitment to innovation.", "empty_analysis"),
+            ("The site lists names. The app lists dates. The platform lists fees.", "terminology_drift"),
+        ]:
+            with self.subTest(text):
+                self.assertEqual(rules(text, style_checks=False), [])
+                report = check_sentence(text)
+                self.assertEqual(report, check_sentence(text, style_checks=True))
+                self.assertEqual(report["text"], text)
+                issue, = report["findings"]
+                self.assertEqual(issue["rule"], code)
+                self.assertEqual(issue["kind"], "review")
+                self.assertEqual(text[slice(*issue["span"])], issue["quote"])
+                self.assertNotIn("candidate", issue)
+
+    def test_style_respects_evidence_and_other_rules(self):
+        for text in ("Studies show a decline [2].", "Experts agree (John Doe, 2020).",
+                     "Research shows a decline. https://example.com/report",
+                     "Use robust standard errors.", "Click “Utilize”.", "Just send me a note.",
+                     "We want to highlight the missing field.", "Open the tab. Open the page."):
+            with self.subTest(text):
+                self.assertEqual(rules(text, style_checks=True), [])
+        self.assertEqual(rules("Make a decision on the draft.", style_checks=True), ["action_verb"])
+
+    def test_common_style_options(self):
+        terms = [["invoice", "bill"]]
+        made = make_sentence(intent="instruction", verb="compare", object="the invoice with the bill",
+                             style_checks=True, term_groups=terms, profile="procedure")
+        self.assertEqual(made["findings"][0]["rule"], "terminology_drift")
+        self.assertIsNone(made["text"])
+        checked = check_sentence("Compare the invoice with the bill.", term_groups=terms, profile="procedure")
+        self.assertEqual(made, dict(checked, text=None))
+        self.assertEqual(checked["status"], "flag")
+        for options in ({"style_checks": "true"}, {"preserve_voice": 0}, {"style_checks": False, "term_groups": terms},
+                        *({"style_checks": True, "term_groups": values} for values in (
+                            [], ["x", "y"], [["x"]], [["", "y"]], [["z", "Z"]], [["x", "."]],
+                            [["x", "z"], ["y", "z"]], [["x", 1]], [["x", "a"*101]]))):
+            with self.subTest(options), self.assertRaises(ValueError):
+                check_sentence("A sample.", **options)
+
 
 class CommandLine(unittest.TestCase):
     def run_cli(self, *args, stdin=""):
@@ -167,6 +213,11 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(bad.returncode, 2)
         self.assertIn("root", json.loads(bad.stderr)["error"])
         self.assertEqual(bad.stdout, "")
+
+    def test_style_flag(self):
+        text = "Studies show that fares rose."
+        result = self.run_cli("check", "--style-checks", "-", stdin=text)
+        self.assertEqual(json.loads(result.stdout), check_sentence(text, style_checks=True))
 
 
 if __name__ == "__main__":

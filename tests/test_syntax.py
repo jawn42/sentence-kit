@@ -1,6 +1,6 @@
 import unittest
 
-from sentencekit.syntax import SEPARABLE, analyze, particle_lemma
+from sentencekit.services.syntax import SEPARABLE, analyze, particle_lemma
 
 
 def links(example, **options):
@@ -56,7 +56,7 @@ class EnglishPatterns(unittest.TestCase):
                      "Fill the form in your browser",
                      "I sent the report to the office and walked out",
                      "The reviewer said that the policy for each new team is ready",
-                     "The review for Illinois was completed on Monday and is ready"):
+                     "The review for publication was completed on Monday and is available"):
             with self.subTest(text=text):
                 self.assertEqual(links(text), [])
 
