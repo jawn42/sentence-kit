@@ -5,14 +5,20 @@ from pathlib import Path
 from sentencekit import call
 from sentencekit.examples.replay import load_examples
 from sentencekit.tools import SAFE_TOOLS
+from tests.cli import cli
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class PublishedExamples(unittest.TestCase):
     def test_schema_export_matches(self):
-        schemas = json.loads((ROOT / "tools.json").read_text(encoding="utf-8"))
+        result = cli("schema")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        schemas = json.loads(result.stdout)
         self.assertEqual(schemas, [tool.describe() for tool in SAFE_TOOLS.values()])
+        export = ROOT / "tools.json"
+        if export.exists():
+            self.assertEqual(json.loads(export.read_text(encoding="utf-8")), schemas)
 
     def test_example_calls(self):
         rows = [call(**example) for example in load_examples()]

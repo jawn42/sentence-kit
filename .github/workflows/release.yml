@@ -1,0 +1,151 @@
+name: GitHub release
+
+on:
+  workflow_run:
+    workflows: ["FastMCP production"]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# Serialize version selection and publication, including closely spaced pushes.
+concurrency:
+  group: sentencekit-github-release
+  queue: max
+
+jobs:
+  package:
+    name: Test the deployed commit
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/fastmcp-status.yml'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Build and test the exact source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DEPLOYED_SHA"
+          archive="$RUNNER_TEMP/SentenceKit.zip"
+          git archive --format=zip --output="$archive" "$DEPLOYED_SHA"
+          make install
+          make lint
+          uv run --locked python -S "$archive" demo > /dev/null
+          SENTENCEKIT_TEST_TARGET="$archive" make test
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-source
+          path: ${{ runner.temp }}/SentenceKit.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    name: Publish GitHub release
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-source
+          path: ${{ runner.temp }}/release
+          digest-mismatch: error
+
+      # The write-enabled job reads metadata only. It never runs the downloaded code.
+      - name: Tag the verified commit and attach the tested ZIP
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          import hashlib
+          import os
+          import re
+          import subprocess
+          import tomllib
+          import zipfile
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["DEPLOYED_SHA"]
+          version_pattern = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)")
+
+          def gh(*args):
+              return subprocess.check_output(["gh", *args], text=True).strip()
+
+          def skip(reason):
+              print(f"::notice::{reason}")
+              raise SystemExit(0)
+
+          if not re.fullmatch(r"[a-f0-9]{40}", sha):
+              raise SystemExit("Invalid deployment commit.")
+          archive = Path(os.environ["RUNNER_TEMP"]) / "release" / "SentenceKit.zip"
+          with zipfile.ZipFile(archive) as source:
+              if source.comment != sha.encode("ascii"):
+                  raise SystemExit("The ZIP does not match the verified commit.")
+              package = tomllib.loads(source.read("pyproject.toml").decode())["project"]["version"]
+          if not version_pattern.fullmatch(package):
+              raise SystemExit("Expected a numeric X.Y.Z package version.")
+
+          # GitHub release numbers are independent of the Python package version.
+          versions = [tuple(map(int, package.split(".")))]
+          rows = gh("api", f"repos/{repo}/releases?per_page=100", "--paginate",
+                    "--jq", ".[] | [.tag_name, .draft] | @tsv")
+          releases = dict(row.split("\t") for row in rows.splitlines())
+          tags = gh("api", f"repos/{repo}/tags?per_page=100", "--paginate",
+                    "--jq", ".[] | [.name, .commit.sha] | @tsv")
+          for row in tags.splitlines():
+              tag, commit = row.split("\t")
+              match = version_pattern.fullmatch(tag[1:]) if tag.startswith("v") else None
+              if match:
+                  if commit == sha:
+                      if releases.get(tag) == "false":
+                          skip(f"{tag} was already published for this commit.")
+                      raise SystemExit(f"{tag} already tags this commit. Check for an unfinished release.")
+                  versions.append(tuple(map(int, match.groups())))
+          major, minor, patch = max(versions)
+          tag = f"v{major}.{minor}.{patch + 1}"
+          if tag in releases:
+              raise SystemExit(f"{tag} already exists as a release or draft. Check Releases before retrying.")
+
+          asset = archive.with_name(f"SentenceKit-{tag}.zip")
+          archive.replace(asset)
+          checksums = asset.with_name("SHA256SUMS")
+          checksums.write_text(f"{hashlib.sha256(asset.read_bytes()).hexdigest()}  {asset.name}\n", encoding="ascii")
+          # A newer push can land during tests. Keep targeting the verified SHA
+          # while it belongs to main, even if the tip has advanced.
+          relation = gh("api", f"repos/{repo}/compare/{sha}...main", "--jq", ".status")
+          if relation not in ("identical", "ahead"):
+              raise SystemExit("Cannot confirm the deployed commit is still in main's history.")
+
+          notes = f"Confirmed live on FastMCP at commit {sha}. Python package version {package}."
+          url = gh("release", "create", tag, str(asset), str(checksums), "--repo", repo,
+                   "--target", sha, "--title", f"SentenceKit {tag}", "--latest",
+                   "--generate-notes", "--notes", notes)
+          print(url)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(f"Published [SentenceKit {tag}]({url}) for `{sha[:12]}`.", file=summary)
