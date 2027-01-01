@@ -1,6 +1,6 @@
 # SentenceKit
 
-SentenceKit is a local MCP server that builds English sentences from facts and checks drafts for wordiness, ambiguity, and grammar errors.
+SentenceKit is a MCP server that builds English sentences from facts and checks drafts for wordiness, ambiguity, and grammar errors.
 
 ## Why use deterministic rules?
 
