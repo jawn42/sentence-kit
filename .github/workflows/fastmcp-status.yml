@@ -12,7 +12,7 @@ jobs:
     name: Verify live commit
     if: github.ref == 'refs/heads/main' && github.event.deleted != true
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 7
     concurrency:
       group: fastmcp-production-check-${{ github.run_attempt == '1' && 'latest' || github.sha }}
       cancel-in-progress: true
@@ -25,6 +25,7 @@ jobs:
         run: |
           import json
           import os
+          import re
           import time
           from urllib.error import HTTPError
           from urllib.parse import urlencode
@@ -34,7 +35,8 @@ jobs:
           server = os.environ["FASTMCP_SERVER"].strip()
           repo = os.environ["GITHUB_REPOSITORY"].lower()
           sha = os.environ["GITHUB_SHA"].lower()
-          deadline = time.monotonic() + 1200
+          started = time.monotonic()
+          deadline = started + 300
 
           def finish(message, success=False):
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
@@ -46,8 +48,10 @@ jobs:
               print(("::notice::" if success else "::error::") + message)
               raise SystemExit(0 if success else 1)
 
-          if not key or not server:
-              finish("Set the HORIZON_API_KEY secret and FASTMCP_SERVER variable in GitHub Actions.")
+          if not key:
+              finish("Set the HORIZON_API_KEY repository secret in GitHub Actions.")
+          if not server:
+              finish("Set FASTMCP_SERVER under GitHub Actions → Variables.")
 
           # Never forward the service credential to a redirect destination.
           class NoRedirect(HTTPRedirectHandler):
@@ -66,13 +70,14 @@ jobs:
 
           def pages(path):
               params = {"limit": 100}
-              while True:
+              while time.monotonic() < deadline:
                   page = get(path, **params)
                   yield from page["items"]
                   cursor = page["meta"].get("nextCursor")
                   if not cursor:
                       return
                   params["cursor"] = cursor
+              raise TimeoutError("Page lookup timed out")
 
           def find_project():
               matches = []
@@ -86,66 +91,86 @@ jobs:
                   finish("Expected one visible hosted server. Check FASTMCP_SERVER and key access, or use the project UUID.")
               return matches[0]
 
-          def matches_commit(version):
+          def is_production(target):
+              environment = target.get("environment") or target["slug"]
+              return environment.lower() == "production"
+
+          def commit_of(version):
+              # A branch request alone does not identify what was built.
               source = (version.get("resolved") or {}).get("source") or {}
               revision = source.get("revision") or {}
-              return (source.get("kind") == "github" and source.get("repository", "").lower() == repo
-                      and revision.get("kind") == "commit" and revision.get("sha", "").lower() == sha)
+              revision_sha = (revision.get("sha") or "").lower()
+              if (source.get("kind") == "github" and (source.get("repository") or "").lower() == repo
+                      and revision.get("kind") == "commit" and re.fullmatch(r"[0-9a-f]{40}", revision_sha)):
+                  return revision_sha
+              return None
 
           def check(path):
-              target = get(path).get("productionTarget")
-              if not target:
-                  return "Waiting for a production target."
-              active = target.get("currentDeploymentId")
-              deployments = get(path + "/deployments", targetId=target["id"], limit=100)["items"]
-              versions = {v["id"]: v for v in get(path + "/versions", limit=100)["items"]}
-              # A rollback or many preview builds can put the live record outside either page.
-              if active and not any(d["id"] == active for d in deployments):
-                  deployments.append(get(path + "/deployments/" + active))
-              candidates = []
-              for dep in deployments:
-                  if dep["targetId"] != target["id"]:
-                      continue
-                  vid = dep["versionId"]
-                  if dep["id"] == active and vid not in versions:
-                      versions[vid] = get(path + "/versions/" + vid)
-                  version = versions.get(vid)
-                  if not version or not matches_commit(version):
-                      continue
-                  if dep["id"] == active and dep["status"] == "succeeded" and version["status"] == "ready":
-                      # Re-read the pointer to catch a rollback or replacement during the check.
-                      current = get(path)["productionTarget"]
-                      if current["id"] == target["id"] and current["currentDeploymentId"] == active:
+              # GET project omits productionTarget. Enumerate the project's own targets.
+              matches = [t for t in pages(path + "/targets") if is_production(t)]
+              if not matches:
+                  if time.monotonic() - started >= 30:
+                      finish("No production target found. Check FASTMCP_SERVER and the server’s Deployments tab.")
+                  return "No production target is visible yet."
+              if len(matches) != 1:
+                  finish("Found multiple production targets. Cannot verify which one is live.")
+
+              target = matches[0]
+              target_id = target["id"]
+              active = target["currentDeploymentId"]
+              live = "No deployment is currently serving production."
+              if active:
+                  dep = get(path + "/deployments/" + active)
+                  if dep["id"] != active or dep["targetId"] != target_id:
+                      finish("The current deployment does not belong to the selected production target.")
+                  version = get(path + "/versions/" + dep["versionId"])
+                  if version["id"] != dep["versionId"]:
+                      finish("The deployment and version IDs disagree.")
+                  deployed = commit_of(version)
+                  if deployed == sha and dep["status"] == "succeeded" and version["status"] == "ready":
+                      # Confirm the pointer again in case a rollback happened between requests.
+                      current = get(path + "/targets/" + target_id)
+                      if (current["id"] == target_id and is_production(current)
+                              and current["currentDeploymentId"] == active):
                           finish(f"FastMCP confirmed that {sha[:12]} is live in production.", success=True)
-                      return "The active deployment changed. Checking again."
-                  candidates.append((dep, version))
-              if not candidates:
-                  return "Waiting for a production deployment with this repository and commit."
-              dep, version = max(candidates, key=lambda pair: pair[0]["createdAt"] or "")
-              if version["status"] == "failed" or dep["status"] == "failed":
-                  finish("FastMCP reported a failed build or deployment for this commit. Open the server’s Deployments tab.")
-              if dep["status"] == "superseded":
-                  finish("FastMCP superseded this deployment. Check the latest push.")
-              return "The matching deployment is not yet current in production."
+                      return "The active deployment changed during verification. Checking again."
+                  if deployed:
+                      live = f"Production points to {deployed[:12]}."
+                  else:
+                      live = "FastMCP did not report a full resolved GitHub commit for this repo."
+
+              # Surface failed builds even when the previous deployment is still live.
+              deployments = get(path + "/deployments", targetId=target_id, limit=100)["items"]
+              versions = {v["id"]: v for v in get(path + "/versions", limit=100)["items"]}
+              for dep in sorted(deployments, key=lambda row: row.get("createdAt") or "", reverse=True):
+                  version = versions.get(dep["versionId"])
+                  if dep["targetId"] != target_id or not version or commit_of(version) != sha:
+                      continue
+                  if version["status"] == "failed" or dep["status"] == "failed":
+                      finish(f"FastMCP reported a failed build or deployment for {sha[:12]}. {live}")
+                  if dep["status"] == "superseded":
+                      finish("FastMCP superseded this deployment. Check the latest push.")
+                  return f"{live} Waiting for {sha[:12]} to become current."
+              return f"{live} Waiting for a deployment of {sha[:12]}."
 
           project_path = None
           last = ""
           while time.monotonic() < deadline:
               try:
                   project_path = project_path or find_project()
-                  message = check(project_path)
+                  last = check(project_path)
               except HTTPError as exc:
                   if exc.code in (401, 403):
                       finish("FastMCP denied access. Check the key and its server permissions.")
                   if exc.code not in (408, 429) and exc.code < 500:
                       finish(f"FastMCP API returned HTTP {exc.code}. Check the project and API settings.")
-                  message = f"FastMCP API returned HTTP {exc.code}. Retrying."
+                  last = f"FastMCP API returned HTTP {exc.code}. Retrying."
               except (OSError, json.JSONDecodeError):
-                  message = "FastMCP API is temporarily unreachable or returned invalid JSON. Retrying."
+                  last = "FastMCP API is temporarily unreachable or returned invalid JSON. Retrying."
               except (KeyError, TypeError, AttributeError, ValueError):
-                  finish("Unexpected FastMCP API response. Verify the API schema before relying on this check.")
-              if message != last:
-                  print(message, flush=True)
-                  last = message
-              time.sleep(15)
-          finish(f"Could not verify {sha[:12]} in production within 20 minutes. Check FastMCP Deployments. Last observation — {last}")
+                  finish("Unexpected FastMCP API response. Cannot verify the live commit.")
+              now = time.monotonic()
+              print(f"[{int(now - started)}s / 300s] {last}", flush=True)
+              if now < deadline:
+                  time.sleep(min(15, deadline - now))
+          finish(f"Could not verify {sha[:12]} within 5 minutes. {last} See FastMCP Deployments.")
