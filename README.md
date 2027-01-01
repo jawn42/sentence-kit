@@ -2,6 +2,11 @@
 
 SentenceKit is a MCP server that builds English sentences from facts and checks drafts for wordiness, ambiguity, and grammar errors.
 
+## How to connect
+
+Connect the server at `https://sentence-kit.fastmcp.app/mcp`.
+You can add this via "connector" menu in Claude or plugins menu in ChatGPT.
+
 ## Why use deterministic rules?
 
 A writing skill can ask a language model to “cut filler.” Depending on the context and how well the model follows instructions, it might shorten a polite request or turn it into a command.
@@ -42,7 +47,7 @@ There is no overall quality score. The rules determine which status the tool ret
 
 Only `pass` and `repair` return wording in `output`. The writer still needs to check the facts and intended meaning.
 
-## Start the server
+## Test locally
 
 With Make and uv installed, run these commands from the repository root.
 
@@ -53,7 +58,7 @@ make run-mcp-local
 
 The server waits for a client over standard input and output (stdio). A quiet terminal is normal. Press Ctrl+C to stop it.
 
-## Connect a local MCP client
+## Connecting (locally)
 
 For automatic startup, run `make install` once, then print the client configuration.
 
@@ -65,7 +70,7 @@ Add the `sentencekit` entry to your client’s `mcpServers` configuration and re
 
 ## Examples
 
-### Check a draft with `check_sentence`
+### `check_sentence` tool
 
 ```json
 {"text": "Could you conduct a review of the draft by Friday?"}
