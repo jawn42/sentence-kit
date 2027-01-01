@@ -1,0 +1,151 @@
+name: FastMCP production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify live commit
+    if: github.ref == 'refs/heads/main' && github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    concurrency:
+      group: fastmcp-production-check-${{ github.run_attempt == '1' && 'latest' || github.sha }}
+      cancel-in-progress: true
+    steps:
+      - name: Wait for this commit to receive production traffic
+        env:
+          HORIZON_API_KEY: ${{ secrets.HORIZON_API_KEY }}
+          FASTMCP_SERVER: ${{ vars.FASTMCP_SERVER }}
+        shell: python
+        run: |
+          import json
+          import os
+          import time
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          key = os.environ["HORIZON_API_KEY"].strip()
+          server = os.environ["FASTMCP_SERVER"].strip()
+          repo = os.environ["GITHUB_REPOSITORY"].lower()
+          sha = os.environ["GITHUB_SHA"].lower()
+          deadline = time.monotonic() + 1200
+
+          def finish(message, success=False):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                  print(f"### FastMCP production · `{sha[:12]}`\n\n{message}", file=out)
+                  workflow = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/workflows/fastmcp-status.yml"
+                  query = urlencode({"branch": os.environ["GITHUB_REF_NAME"]})
+                  print("\nOptional README badge for the most recent check\n\n```markdown", file=out)
+                  print(f"[![FastMCP production]({workflow}/badge.svg?{query})]({workflow})\n```", file=out)
+              print(("::notice::" if success else "::error::") + message)
+              raise SystemExit(0 if success else 1)
+
+          if not key or not server:
+              finish("Set the HORIZON_API_KEY secret and FASTMCP_SERVER variable in GitHub Actions.")
+
+          # Never forward the service credential to a redirect destination.
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          http = build_opener(NoRedirect)
+
+          def get(path, **params):
+              url = "https://horizon.prefect.io/api/v0/" + path
+              if params:
+                  url += "?" + urlencode(params)
+              request = Request(url, headers={"Authorization": "Bearer " + key, "Accept": "application/json"})
+              with http.open(request, timeout=12) as response:
+                  return json.load(response)
+
+          def pages(path):
+              params = {"limit": 100}
+              while True:
+                  page = get(path, **params)
+                  yield from page["items"]
+                  cursor = page["meta"].get("nextCursor")
+                  if not cursor:
+                      return
+                  params["cursor"] = cursor
+
+          def find_project():
+              matches = []
+              for org in pages("me/organizations"):
+                  path = f"organizations/{org['id']}/projects"
+                  for project in pages(path):
+                      identifiers = (project["id"], project.get("slug"), project.get("name"))
+                      if project.get("kind") == "hosted" and server in identifiers:
+                          matches.append(path + "/" + project["id"])
+              if len(matches) != 1:
+                  finish("Expected one visible hosted server. Check FASTMCP_SERVER and key access, or use the project UUID.")
+              return matches[0]
+
+          def matches_commit(version):
+              source = (version.get("resolved") or {}).get("source") or {}
+              revision = source.get("revision") or {}
+              return (source.get("kind") == "github" and source.get("repository", "").lower() == repo
+                      and revision.get("kind") == "commit" and revision.get("sha", "").lower() == sha)
+
+          def check(path):
+              target = get(path).get("productionTarget")
+              if not target:
+                  return "Waiting for a production target."
+              active = target.get("currentDeploymentId")
+              deployments = get(path + "/deployments", targetId=target["id"], limit=100)["items"]
+              versions = {v["id"]: v for v in get(path + "/versions", limit=100)["items"]}
+              # A rollback or many preview builds can put the live record outside either page.
+              if active and not any(d["id"] == active for d in deployments):
+                  deployments.append(get(path + "/deployments/" + active))
+              candidates = []
+              for dep in deployments:
+                  if dep["targetId"] != target["id"]:
+                      continue
+                  vid = dep["versionId"]
+                  if dep["id"] == active and vid not in versions:
+                      versions[vid] = get(path + "/versions/" + vid)
+                  version = versions.get(vid)
+                  if not version or not matches_commit(version):
+                      continue
+                  if dep["id"] == active and dep["status"] == "succeeded" and version["status"] == "ready":
+                      # Re-read the pointer to catch a rollback or replacement during the check.
+                      current = get(path)["productionTarget"]
+                      if current["id"] == target["id"] and current["currentDeploymentId"] == active:
+                          finish(f"FastMCP confirmed that {sha[:12]} is live in production.", success=True)
+                      return "The active deployment changed. Checking again."
+                  candidates.append((dep, version))
+              if not candidates:
+                  return "Waiting for a production deployment with this repository and commit."
+              dep, version = max(candidates, key=lambda pair: pair[0]["createdAt"] or "")
+              if version["status"] == "failed" or dep["status"] == "failed":
+                  finish("FastMCP reported a failed build or deployment for this commit. Open the server’s Deployments tab.")
+              if dep["status"] == "superseded":
+                  finish("FastMCP superseded this deployment. Check the latest push.")
+              return "The matching deployment is not yet current in production."
+
+          project_path = None
+          last = ""
+          while time.monotonic() < deadline:
+              try:
+                  project_path = project_path or find_project()
+                  message = check(project_path)
+              except HTTPError as exc:
+                  if exc.code in (401, 403):
+                      finish("FastMCP denied access. Check the key and its server permissions.")
+                  if exc.code not in (408, 429) and exc.code < 500:
+                      finish(f"FastMCP API returned HTTP {exc.code}. Check the project and API settings.")
+                  message = f"FastMCP API returned HTTP {exc.code}. Retrying."
+              except (OSError, json.JSONDecodeError):
+                  message = "FastMCP API is temporarily unreachable or returned invalid JSON. Retrying."
+              except (KeyError, TypeError, AttributeError, ValueError):
+                  finish("Unexpected FastMCP API response. Verify the API schema before relying on this check.")
+              if message != last:
+                  print(message, flush=True)
+                  last = message
+              time.sleep(15)
+          finish(f"Could not verify {sha[:12]} in production within 20 minutes. Check FastMCP Deployments. Last observation — {last}")
