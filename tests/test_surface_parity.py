@@ -28,6 +28,11 @@ class SurfaceParity(unittest.TestCase):
     def test_json_calls_and_input_preservation(self):
         steps = [{"verb": "open", "object": "the jar"}, {"verb": "wash", "object": "the lid"}]
         for command, name, handler, args in [
+            ("check-json", "check_sentence", check_sentence,
+             {"text": "The garden needs water. The bus leaves at noon.", "check_flow": True}),
+            ("make", "make_sentence", make_sentence, {"clauses": [
+                {"intent": "statement", "subject": "we", "verb": "bought", "object": "a map"},
+                {"intent": "statement", "subject": "the bell", "verb": "rang"}], "check_flow": True}),
             ("make", "make_sentence", make_sentence,
              {"intent": "request", "verb": "review", "object": "it", "previous_text": "I attached the report."}),
             ("make", "make_sentence", make_sentence,

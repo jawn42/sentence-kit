@@ -853,7 +853,7 @@
         "check_flow": {
           "type": "boolean",
           "default": false,
-          "description": "Look for a repeated content word linking adjacent sentences. May miss synonyms."
+          "description": "Report possible topic shifts between adjacent sentences as nonblocking observations."
         }
       },
       "oneOf": [
@@ -991,7 +991,7 @@
         "check_flow": {
           "type": "boolean",
           "default": false,
-          "description": "Look for a repeated content word linking adjacent sentences. May miss synonyms."
+          "description": "Report possible topic shifts between adjacent sentences as nonblocking observations."
         },
         "heads": {
           "type": "array",

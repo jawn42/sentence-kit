@@ -6,6 +6,7 @@ from itertools import pairwise
 from .inflection import verb_forms
 from .readability import tokenize
 
+PEOPLE = set("students teachers children guests visitors parents participants players readers passengers".split())
 _ROLES = set("""admin administrator agency analyst applicant approver auditor board clerk client
     contractor coordinator customer director editor engineer grantee grantor inspector manager
     office owner recipient reviewer sender signer sponsor staff state subgrantee supervisor team
