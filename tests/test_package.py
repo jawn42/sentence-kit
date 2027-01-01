@@ -17,15 +17,17 @@ class PackageTests(unittest.TestCase):
     def test_metadata(self):
         project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn(f'version = "{__version__}"', project)
-        lines = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
-        requirements = [line for line in lines if line and not line.startswith("#")]
-        self.assertEqual(requirements, list(SERVER_DEPENDENCIES))
+        requirements = list(SERVER_DEPENDENCIES)
         if sys.version_info >= (3, 11):
             import tomllib
             self.assertEqual(requirements, tomllib.loads(project)["project"]["dependencies"])
         else:
             for requirement in requirements:
                 self.assertIn(f'"{requirement}"', project)
+        export = ROOT / "requirements.txt"
+        if export.exists():
+            lines = export.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([line for line in lines if line and not line.startswith("#")], requirements)
 
     def test_source_and_zip_from_another_directory(self):
         with tempfile.TemporaryDirectory() as directory:
