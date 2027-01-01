@@ -1,11 +1,10 @@
 import unittest
 
-from sentencekit.services.agreement import agreement_hints
-from sentencekit.services.readability import tokenize
+from sentencekit import check_sentence
 
 
 def hints(text):
-    return [hint for words in tokenize(text) for hint in agreement_hints(words)]
+    return [item for item in check_sentence(text)["findings"] if item["rule"] == "subject_verb_agreement"]
 
 
 class AgreementTests(unittest.TestCase):

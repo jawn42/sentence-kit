@@ -1,11 +1,11 @@
 import unittest
 
 from sentencekit.services.readability import tokenize
-from sentencekit.services.style import style_hints
+from sentencekit.services.style import mask_protected, style_hints
 
 
-def hints(text, **options):
-    return list(style_hints(tokenize(text), **options))
+def hints(text, *, keep=(), **options):
+    return list(style_hints(tokenize(text), mask_protected(text, keep), **options))
 
 
 class StyleTests(unittest.TestCase):

@@ -16,7 +16,7 @@ _BOUNDARY = re.compile(
     r"before|after|since|during|because|otherwise|then|but)\b|[,;:]|[.]\w+[.]", re.I)
 _GROUP_OPTIONS = {
     "intent", "subject", "number", "tense", "aspect", "modal", "negative", "contract",
-    "polite", "condition", "relation", "qualification", "deadline", "intro", "necessity",
+    "polite", "condition", "relation", "deadline", "intro", "necessity",
 }
 
 
@@ -91,7 +91,8 @@ def _group(fields, path, limit):
             and not any(_BOUNDARY.search(sentence) for sentence in rows)):
         start = len(fields["subject"].strip()) + 1
         combined = rows[0][:start] + _join([x[start:-1] for x in rows]) + "."
-        if len(tokenize(combined)) == 1 and len(tokenize(combined)[0]) <= min(20, limit):
+        groups = tokenize(combined)
+        if len(groups) == 1 and len(groups[0]) <= min(20, limit):
             return [combined]
     return rows
 
@@ -100,8 +101,6 @@ def _scope(fields):
     if fields.get("negative") or re.search(r"\b(?:not|never|cannot)\b|n['’]t\b", fields.get("verb", ""), re.I):
         return None
     condition = fields.get("condition", "")
-    if "qualification" in fields:
-        condition = re.sub(r"^if\s+", "", fields["qualification"], flags=re.I)
     return (fields.get("relation", "if"), condition.strip()) if condition else ()
 
 
@@ -121,7 +120,7 @@ def _reference(fields, path, position, objects, previous, mentions):
     if any(_head(other) == _head(noun) for group in mentions[index+1:] for other in group):
         raise PlanError(path, "Another object has the same head noun. Use a distinct explicit description.")
     pronoun = None
-    if index == position - 1 and not fields.keys() & {"condition", "intro", "qualification", "recipient"}:
+    if index == position - 1 and not fields.keys() & {"condition", "intro", "recipient"}:
         pronoun = object_pronoun(previous, noun)
     if pronoun:
         fields["object"] = pronoun

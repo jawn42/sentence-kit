@@ -1,8 +1,7 @@
 import unittest
 
 from sentencekit.services.compose import compose
-from sentencekit.services.inflection import realize
-from sentencekit.services.syntax import SEPARABLE
+from sentencekit.services.inflection import SEPARABLE, realize
 
 
 def statement(verb, subject="she", **features):

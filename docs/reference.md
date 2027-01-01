@@ -1,4 +1,4 @@
-# SentenceKit 1.5.3 · Tool reference
+# SentenceKit 1.7.0 · Tool reference
 
 ## Choose a tool
 
@@ -42,6 +42,7 @@ Use exactly one of `intent` and `clauses` at the top level. A passage contains 1
 {
   "intent": "invitation",
   "verb": "show",
+  "previous_text": "The reviewers are ready.",
   "recipient": "them",
   "how": [
     {"subject": "the pump", "number": "singular", "verb": "work", "tense": "present"},
@@ -50,7 +51,7 @@ Use exactly one of `intent` and `clauses` at the top level. A passage contains 1
 }
 ```
 
-This produces “Let’s show them how the pump works and how we test it.”
+This produces “Let’s show them how the pump works and how we test it.” Without the preceding sentence, the tool asks who “them” refers to. You can also name the reviewers directly in `recipient`.
 
 The `plan` array maps clauses to one-based sentence numbers. It records the actor when available, the group layout and whether a reference became a noun or pronoun. Missing fields use zero-based JSON paths such as `clauses[1].actions[0].object`. Schema violations are argument errors. Incompatible grammatical choices produce a rejection. The tool does not infer that a requested or conditional action happened.
 
@@ -79,7 +80,9 @@ Use plain fragments without final punctuation. Supply articles and choose the in
 - The `aspect` of a base verb defaults to `simple`. Choose `progressive`, `perfect` or `perfect_progressive` for forms such as “is writing,” “has written” and “has been writing.” The first auxiliary carries agreement. The past progressive with a noun subject needs number.
 - Set `necessity=true` with simple present or past for “has to,” “have to” or “had to.” Negated necessity means the action is optional. Use a negated “must” to prohibit it.
 - Use `intro` for a short opening such as “Right now.” Use `adverb` for an affirmative frequency or focus word such as “often” or “still.” Set `polite=true` to add “please” to requests and instructions.
-- Supply `qualification` as an if-clause including “if,” or supply a bare `condition` with its relation. The optional `purpose` field adds “to” plus a base action to the end of a sentence. The distinct `purpose` intent builds a new sentence about what something helps someone do.
+- Prefer a bare `condition`. The equivalent `qualification="if it rains"` becomes `condition="it rains"` before grouping actions or checking references. Do not combine `qualification` with `condition` or `relation`.
+- The optional `purpose` field adds “to” plus a base action to the end of a sentence. The distinct `purpose` intent builds a new sentence about what something helps someone do.
+- Setting `negative`, `necessity`, `polite` or `contract` to false has the same effect as omitting it. This applies only to clause switches. Generation still requires style checks.
 - Set `negative` for negation. Optionally set `contract` to request a supported negative contraction such as “didn't.” Explicit negative “may” needs clarification. A negative action combined with a deadline needs a clearer scope. The tool withholds these plans.
 - With no inflection features, use the earlier verb phrase format. The tools check selected patterns, including familiar direct objects, subject agreement and incomplete connectors. There is no general English parser. A supplied phrase can contain errors that the checks miss.
 - Set `relation` to `because`, `but` or `so` to require a `reason`, `contrast` or `consequence`. With `intent="explanation"`, supply a `statement` and a `reason` as bare clauses. The connector is always “because.”
@@ -99,9 +102,11 @@ python3 . make '{"intent":"statement","subject":"we","verb":"ship","object":"the
 | Subject + verb + recipient + object | I / sent / the editor / the document | I sent the editor the document. |
 | Subject + verb + object + complement | We / found / the instructions / confusing | We found the instructions confusing. |
 
-For a transfer verb, a `recipient` goes with an `object` or a supported `how` clause and excludes a `complement`. For “Send it to the editor,” use `object="it"` and `complement="to the editor"`. Verbs must accept the pattern you choose. The engine does not know every verb's grammatical requirements.
+For a transfer verb, a `recipient` goes with an `object` or a supported `how` clause and excludes a `complement`. With a pronoun object, the engine uses the supported verb to choose “to” or “for.” With the draft named in the previous sentence, `verb="sent"`, `object="it"` and `recipient="the editor"` place “it” before “to the editor.” For a phrase outside the supported patterns, you can supply `complement="to the editor"` yourself and omit `recipient`.
 
-A `deadline` follows the predicate. A bare date gets “by.” You can supply “before Friday” or “within two days” to preserve the actual restriction. Choose at most one final relationship.
+The planner checks what a familiar verb needs, including a particle supplied separately. For “fill in,” specify `object="the form"` or a phrase such as `complement="for the teacher"`. For “move on” and “carry on,” a complement such as “to the next item” or “with the rehearsal” supplies context. A short phrase may be natural in conversation even when the planner asks for detail. The planner also checks selected locations, prepositions and recipient roles. It does not infer missing facts.
+
+A `deadline` follows the predicate. A bare date gets “by.” Use “before Friday” or “within two days” to preserve the actual restriction. The planner validates supported dates, times and durations. It asks for a clearer deadline for “soon” or an impossible date such as February 30. Choose at most one final relationship.
 
 | Field | Supplied fragment | Output with the main clause |
 |---|---|---|
@@ -127,7 +132,7 @@ All thresholds are editing preferences. A short sentence such as “I agree.” 
 | Remove extra words | `wordiness` suggests shorter phrases. | Preserve intentional politeness, emphasis and precise terms. |
 | Clarify the next action | `expected_action` checks for a phrase anywhere. `response` identifies some open-ended requests. | A conversation may deliberately invite open-ended replies. |
 
-`main_point`, `known_terms` and `expected_action` compare consecutive words ignoring case and punctuation between words. The default check skips these context tests unless you supply the relevant inputs. Only the checker accepts these three fields, `previous_text`, `check_flow`, `include_tokens` and `heads`.
+`main_point`, `known_terms` and `expected_action` compare consecutive words ignoring case and punctuation between words. The default check skips these context tests unless you supply the relevant inputs. Both tools accept these fields, `previous_text` and `check_flow`. Only the checker accepts `include_tokens` and `heads`.
 
 ## Style review
 
@@ -171,10 +176,11 @@ Supply `original` to compare an earlier draft with `text` or with the output of 
 | `uncertainty_change` | `uncertainty` | With `preserve_voice=true`, compare phrases such as “I think,” “probably” and “we believe.” A change may be deliberate. |
 | `ui_label_change` | `ui_labels` | Look for quoted labels near UI cues such as “Select” or “button.” Compare case, ignoring surrounding quotation marks and trailing commas or periods. Use `keep` for unquoted labels and exact punctuation. |
 | `role_change` | `roles` | Match short active statements by action and item. Check for a one-to-one substitution of a known role or short name, including a reversed sender and recipient. |
-| `condition_change` | `conditions` | Compare “if,” “only if,” “if and only if” and “unless” outside quotations and URLs. |
+| `condition_change` | `conditions` | Compare connectors such as “if” and “unless” and the wording of conditions on supported pairs of actions. |
 | `attribution_change` | `attribution` | Compare short source credits and exact URLs. |
 | `assignment_change` | `assignments` | Look for swapped conditions, deadlines, obligations, negations or currency amounts in otherwise matching clauses. |
 | `scope_change` | `scope` | Check for a lost condition, obligation, actor, negation or source after two linked predicates are split. |
+| `scope_ambiguity` | `scope_ambiguity` | The same condition moved from before two actions to after them, or vice versa. Check whether both actions depend on it. |
 
 The scope comparison recognizes short, matched predicates with familiar verbs. It can accept repeated conditions that preserve the actions they govern. It avoids inferring the scope of a trailing condition, quoted language, positive alternatives and some nested or repeated actions. Other checks can still flag these. When a subject and action cannot be aligned, “have to” becoming “has to” can produce a warning even after an agreement correction.
 
@@ -186,23 +192,30 @@ The role check skips many pronouns, passive constructions, long or complex sente
 
 ## Grammar, requests and context
 
+The tool checks short, recognizable patterns. `circular_reason` catches a reason that restates a claim. `vague_reason`, `vague_task` and `vague_benefit` prompt for missing detail. `negation_scope` asks whether a negative applies to the action or to the reason that follows “because.” This can flag a sentence that the reader already understands. No rule verifies intent or truth.
+
 The `repeated_opening_word` check asks about repeated opening words such as “please please.” It leaves emphasis to the writer. The `comma_splice` check covers a short complete statement joined to a likely command by a comma. Agreement checks include simple plural subjects separated from the verb by a short prepositional phrase.
 
 | Rule | When it prompts review | When it stays quiet |
 |---|---|---|
-| `indirect_question` | A short embedded question uses direct question order after a cue such as “do you know” or “tell me.” The checker suggests the reordered clause. | Direct questions, subject questions and many quoted or ambiguous forms. |
-| `subject_verb_agreement` | An opening pronoun conflicts with a known verb, or a singular subject has a singular first verb and a second predicate starting with “have,” “are” or “do.” | Plural subjects, modal verbs, explicit changes of subject and unfamiliar constructions. |
+| `indirect_question` | A short embedded question uses direct question order after a cue such as “do you know” or “tell me.” The checker can use a known past or present form after removing “did” or “does.” | Direct questions, subject questions and many ambiguous boundaries between subjects and verbs. |
+| `modal_verb_form` | A question starts with a modal, a pronoun and a known verb in the wrong form, such as “Can she tries again?” | Base forms, unfamiliar verbs and some ambiguous nouns. |
+| `subject_verb_agreement` | An opening pronoun conflicts with a verb, a likely plural noun takes a singular auxiliary such as “has” or “wasn’t,” or a second verb disagrees with a shared subject. | Many ambiguous nouns such as “news” and “series,” names and unfamiliar constructions. |
 | `response` | A reader gets an open-ended request or a handoff leaves the reviewer unclear. | Writer offers, third-party statements and many requests that specify an output. |
 | `reference` | A selected pronoun lacks an identifiable topic or several items could fit. | A recognized singular or plural item in the preceding sentence fits “it,” “they” or “them.” |
 
 The `unfinished_clause` prompt catches some trailing connectors. The `duplicate_word` prompt looks for repeated articles. The grammar checks use a limited vocabulary and local sentence structures. They preserve the case of words in suggested clauses. They do not check capitalization, infer an entire dependency tree or establish what the writer meant.
 
+These checks prompt review and leave the grammar decision to the writer. The checker masks quoted text, code, URLs and required wording once per draft. It keeps the original character offsets for evidence. After a repair, it checks the new text separately.
+
 ### Supply context for excerpts
 
-For `check_sentence`, pass `previous_text` with up to 5,000 characters. The checker uses only its last sentence to interpret a pronoun or a short handoff in the first sentence of `text`. A preceding thank-you for handling one named task can make a phrase like “see this through” clear. This rule uses the immediately preceding sentence only. Inside a passage, the preceding sentence in `text` takes over. No context persists across calls. `previous_text` never counts toward the target's word count, offsets, required phrases or revision checks.
+For a new passage, send one ordered `clauses` array and link repeated items with `object_id` and `object_ref`. To continue or check existing writing, either tool accepts optional `previous_text` at the top level (up to 5,000 characters). Supply only real preceding text. The last sentence can resolve a reference in the first target sentence. Inside the passage, each sentence supplies context for the next. No context persists across calls.
+
+`previous_text` stays outside the output, counts, offsets, required phrases and revision checks. Use `original` to compare versions of the same wording.
 
 ```sh
-python3 SentenceKit-v1.5.3.zip check "It is ready." --previous-text "I uploaded the file."
+python3 SentenceKit-v1.7.zip check "It is ready." --previous-text "I uploaded the file."
 ```
 
 A likely match appears in `likely_references` with the pronoun, likely antecedent, 1-based target sentence, source field and 1-based source sentence. When the checker recognizes a link, it skips the related reference and flow prompts. It prefers the direct object in phrases such as “I made a guide for the form.” A coordinated list of separate items keeps the reference warning. The inferred link may be wrong, so check the writer’s intent.

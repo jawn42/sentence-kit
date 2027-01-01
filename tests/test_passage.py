@@ -82,7 +82,8 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(make_sentence(**row)["status"], "reject")
 
     def test_how_has_two_subjects(self):
-        result = make_sentence(intent="invitation", verb="show", recipient="them", how=[
+        result = make_sentence(intent="invitation", verb="show", recipient="them",
+                               previous_text="The reviewers are ready.", how=[
             dict(subject="the student", number="singular", verb="write", tense="present", object="a story"),
             dict(subject="we", verb="read", tense="present", object="it")])
         self.assertEqual(result["output"], "Let’s show them how the student writes a story and how we read it.")

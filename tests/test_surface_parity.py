@@ -29,6 +29,8 @@ class SurfaceParity(unittest.TestCase):
         steps = [{"verb": "open", "object": "the jar"}, {"verb": "wash", "object": "the lid"}]
         for command, name, handler, args in [
             ("make", "make_sentence", make_sentence,
+             {"intent": "request", "verb": "review", "object": "it", "previous_text": "I attached the report."}),
+            ("make", "make_sentence", make_sentence,
              {"clauses": [{"intent": "instruction", "condition": "the jar is cool", "actions": steps}]}),
             ("check-json", "check_sentence", check_sentence,
              {"text": "Open the box. Close the crate.", "term_groups": [["box", "crate"]]}),

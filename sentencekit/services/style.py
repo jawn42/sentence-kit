@@ -222,12 +222,11 @@ def _has_task(words):
     return bool(_HANDOFF.match(line)) and not re.search(r"\b(?:and|or)\b|[,;]", line, re.I)
 
 
-def style_hints(groups, *, keep=(), profile="everyday", preserve_voice=True, term_groups=(), previous=None):
-    """Yield optional prompts with original offsets and one-based sentence numbers."""
+def style_hints(groups, text, *, profile="everyday", preserve_voice=True, term_groups=(), previous=None):
+    """Scan the masked text with original offsets and one-based sentence numbers."""
     if not groups:
         return
     source = groups[0][0].string
-    text = mask_protected(source, keep)
     rows = [(n, words[0].start(), text[words[0].start():words[-1].end()])
             for n, words in enumerate(groups, 1)]
     patterns = _PATTERNS if preserve_voice else [*_PATTERNS, _PERSONAL]

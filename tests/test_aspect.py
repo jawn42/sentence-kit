@@ -4,13 +4,13 @@ import unittest
 
 from sentencekit.services.compose import compose
 from sentencekit.services.inflection import (
+    SEPARABLE,
     agreement_conflict,
     check_base,
     is_supported_base,
     needs_number,
     realize,
 )
-from sentencekit.services.syntax import SEPARABLE
 
 
 def phrase(verb, aspect, subject="she", **features):

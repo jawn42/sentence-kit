@@ -4,7 +4,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from .inflection import BASE_VERBS, verb_form
+from .inflection import BASE_VERBS, FINITE_FORMS, THIRD_BASES
 from .readability import tokenize
 
 _ACTOR = re.compile(r"(?:[a-z-]+|(?:the|a|an|each|every|our|my|their|your|this|that) [a-z-]+(?: [a-z-]+)?)")
@@ -20,10 +20,7 @@ _REPORT = re.compile(
     r"according to (?:the )?[a-z-]+,?) (?:that )?(.+)$")
 _JOIN = re.compile(r",? (and|or) (?:then )?")
 _NEGATIVE = ("not", "n't", "never")
-_THIRD = {verb_form(base, False): base for base in BASE_VERBS - {"be"}}
-_FINITE = set(_THIRD) | {verb_form(base, True) for base in BASE_VERBS - {"be"}} | {
-    "am", "is", "are", "was", "were", "has", "had",
-}
+SCOPE_QUESTION = "Does the condition apply to both actions or only the second?"
 
 
 @dataclass(frozen=True)
@@ -37,7 +34,7 @@ class _Unit:
     def action(self):
         # Match "she signs" with "she must sign" for review, never for equivalence.
         head, _, tail = self.predicate.partition(" ")
-        return _THIRD.get(head, head), tail
+        return THIRD_BASES.get(head, head), tail
 
 
 def _predicate(part, inherit=None):
@@ -52,7 +49,7 @@ def _predicate(part, inherit=None):
         if m := _FORCE.match(body):
             force, body = m[0].strip(), body[m.end():]
         head = body.partition(" ")[0]
-        if head in BASE_VERBS or (actor or inherit) and not force and head in _FINITE:
+        if head in BASE_VERBS or (actor or inherit) and not force and head in FINITE_FORMS:
             if not actor and inherit:
                 actor = inherit.actor
                 if not force and head in BASE_VERBS:
@@ -93,12 +90,82 @@ def _parse(line):
     return [left, _Unit(condition, report, *second)]
 
 
-def _units(text):
+@dataclass(frozen=True)
+class _ConditionalPair:
+    body: str
+    condition: str
+    trailing: bool
+
+
+def _conditional_pair(raw: str) -> _ConditionalPair | None:
+    """Identify two joined predicates and one condition without assigning its scope."""
+    if len(raw) > 240 or not re.fullmatch(r"[\w'’ ,\t-]+", raw):
+        return
+    line = " ".join(raw.casefold().replace("’", "'").split())
+    if m := _FRONT.fullmatch(line):
+        condition, body = m.groups()
+        trailing = False
+    elif m := _TAIL.fullmatch(line):
+        body, condition = m.groups()
+        trailing = True
+    else:
+        return
+    if " and " not in body or re.search(r"\b(?:if|unless|when|because|while|but|or)\b", body):
+        return
+    # "Check if the file exists" takes a question as its object.
+    if re.search(r"\b(?:ask|check|confirm|decide|determine|find out|know|see|test|verify)$", body):
+        return
+    actions = re.sub(r"^(?:(?:can|could|would) you )?(?:please )?", "", body)
+    pair = _parse(actions)
+    if not pair or len(pair) != 2 or pair[0].report:
+        return
+    # Avoid a noun pair such as “the file and upload time”. Require a bare
+    # second action, a clear object boundary, or an explicit sequence.
+    _, _, rest = pair[1].predicate.partition(" ")
+    if rest and " and then " not in body and not re.match(
+            r"(?:(?:in|out|off|on|up|down) )?(?:a|an|the|my|your|their|our|its|this|that|it|them|me|us|you)\b", rest):
+        return
+    return _ConditionalPair(body, condition, trailing)
+
+
+def ambiguity_hints(words, surface):
+    """A final condition may limit only the second of two actions."""
+    if len(words) > 36 or not re.search(r"\band\b", surface, re.I):
+        return
+    pair = _conditional_pair(surface)
+    if pair and pair.trailing:
+        yield {"rule": "scope_ambiguity", "kind": "review",
+               "span": [words[0].start(), words[-1].end()], "suggestion": SCOPE_QUESTION}
+
+
+def _condition_edit(before, after):
+    """Only replace assignment evidence for a single isolated condition edit."""
+    if len(before) != len(after):
+        return
+    for left, right in zip(before, after, strict=True):
+        old, new = left[0].string, right[0].string
+        a, b = left[0].start(), left[-1].end()
+        c, d = right[0].start(), right[-1].end()
+        if old[a:b] == new[c:d]:
+            continue
+        if old[:a] != new[:c] or old[b:] != new[d:] or max(len(left), len(right)) > 36:
+            return
+        source, draft = _conditional_pair(old[a:b]), _conditional_pair(new[c:d])
+        if not source or not draft or source.body != draft.body or not (source.trailing or draft.trailing):
+            return
+        if source.condition != draft.condition:
+            return {"conditions": {"removed": [source.condition], "added": [draft.condition]}}
+        if source.trailing != draft.trailing:
+            return {"scope_ambiguity": {"removed": [old[a:b]], "added": [new[c:d]]}}
+        return
+
+
+def _units(text, groups):
     """Retain unparsed sentences verbatim so a partial match cannot clear a draft."""
     units, unchanged = [], []
     shared = False
     offset = 0
-    for group in tokenize(text):
+    for group in groups:
         # The tokenizer can skip numbered list prefixes or a leading minus sign.
         gap = text[offset:group[0].start()].strip(" \t\r\n.!?")
         if gap:
@@ -130,14 +197,17 @@ def _units(text):
 
 
 def compare_scope(original, text):
-    """Return exact expansion equivalence and evidence of a changed attachment."""
+    """Return exact expansion equivalence and any review evidence keyed by marker."""
     drafts = original + "\n" + text
     if not re.search(r"\b(?:and|or|ha(?:s|ve) to)\b", drafts, re.I):
         return False, {}
     if re.search(r"[^\w\s',.?!’\-]|(?<!\w)['’]|['’](?!\w)", drafts):
         return False, {}
-    old, skipped_a, split_a = _units(original)
-    new, skipped_b, split_b = _units(text)
+    before, after = tokenize(original), tokenize(text)
+    if placement := _condition_edit(before, after):
+        return False, placement
+    old, skipped_a, split_a = _units(original, before)
+    new, skipped_b, split_b = _units(text, after)
     if not old or not new:
         return False, {}
     source, draft = [u for u, _ in old], [u for u, _ in new]
@@ -162,5 +232,5 @@ def compare_scope(original, text):
 
     removed, added = evidence(old, left - right), evidence(new, right - left)
     if removed:
-        return False, {"removed": removed, "added": added}
+        return False, {"scope": {"removed": removed, "added": added}}
     return False, {}

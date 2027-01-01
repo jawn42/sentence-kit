@@ -1,4 +1,4 @@
-# SentenceKit 1.5.3
+# SentenceKit 1.7.0
 
 SentenceKit builds and checks English sentences offline. It offers two FastMCP tools, `make_sentence` and `check_sentence`. Given the same input, options and version, they return the same result. No model or external API is required for the writing rules.
 
@@ -25,9 +25,16 @@ The same English rules apply to a casual note, a product update, a technical exp
 | `flag` | “We might possibly miss the train.” | Review the phrase in context. The output is null. |
 | `reject` | The plan asks for an explanation and supplies no reason. | Ask for the missing information or correct the input. The output is null. |
 
-**Upgrading from an earlier 1.5 release.** The tool names, descriptions and JSON schemas are unchanged. Python integrations can discover tools through `sentencekit.tools.SAFE_TOOLS` and validate inputs with `SAFE_TOOLS[name].validate(arguments)`. The MCP instructions now live in `sentencekit.server.INSTRUCTIONS`. Extract the ZIP into a fresh folder to avoid retaining obsolete files.
+**Upgrading to 1.7.** Refresh the two read-only tool definitions. `make_sentence` now accepts optional `previous_text`. The input schema for `check_sentence` is unchanged. A previously accepted plan can now need more information.
 
-**Upgrading from 1.4.** Refresh the schemas for the same two tools. You can now supply ordered clauses, verb aspect and shared actions. Style checks remain on by default. Generated text is withheld for unresolved findings. Read `output` to get the final wording. For `check_sentence`, `text` always contains the original input. Never use it as a fallback when output is null.
+| Input | What 1.7 does |
+|---|---|
+| “We filled in.” | Asks for the object or context. “We filled in the form” and “We filled in for the teacher” express different actions. |
+| “Could you review it?” | Checks which item “it” refers to. If the item is unclear, the tool withholds the sentence. |
+| “The delivery was late because the delivery was late.” | Flags the repeated claim and asks for a reason. |
+| “If the screen freezes” moved to the end of two instructions | Asks whether the condition applies to both actions. A change from “freezes” to “flickers” gets a separate finding about the condition. |
+
+Use `output` for finished prose. On a flag or rejection, `check_sentence` still returns the original input in `text`. Python integrations can discover both tools through `sentencekit.tools.SAFE_TOOLS` and validate inputs with `SAFE_TOOLS[name].validate(arguments)`.
 
 ```python
 from sentencekit import call
@@ -76,6 +83,15 @@ Use one `intent` for a single sentence or put 1–16 plans in `clauses`. The too
 
 The result is “Can I send you a photo? Could you review it?” The first clause assigns sending to the speaker. The second asks the reader to review the photo. The writer has to make that choice. When editing an existing message, include `original` so the checker can flag changes such as an added “could.”
 
+**Continuing existing text.** When “I attached the draft.” already appears in the document, pass it as context and request only the next sentence.
+
+```json
+{"intent": "request", "verb": "review", "object": "it",
+ "previous_text": "I attached the draft."}
+```
+
+The result is “Could you review it?” SentenceKit sees only the arguments in this call. If you are writing both sentences from scratch, use `clauses` and link the draft with `object_id` and `object_ref`. Never invent earlier text to make a reference pass.
+
 To describe several actions by the same person, give one clause an `actions` list.
 
 ```json
@@ -115,6 +131,9 @@ The checker quotes “It’s worth noting that” (`empty_opener`) and “have t
 
 | Example | What the checker does |
 |---|---|
+| “Could you brings the spare towels?” | Flags “brings” and suggests the base form “bring.” |
+| “The kittens has found a warm spot.” | Flags “has” and suggests “have” for a plural subject. |
+| “Do you remember where did we park the van?” | Suggests “where we parked the van.” |
 | “Do you know when does the workshop start?” | Suggests “when the workshop starts” inside the question. |
 | “The editor opens the draft and have to sign in.” | Suggests “has” because the editor does both actions. |
 | “Send me the file and I’ll take a look.” | Recognizes an offer and skips the vague request warning. |
@@ -193,7 +212,7 @@ The checker can recognize a reversal in “The editor sends the file to the mana
 
 ## Instructions to give your LLM
 
-> When I give you facts, use make_sentence. When I give you a draft, use check_sentence first. Use only output from pass or repair for finished prose. If output is null, review the findings or ask the missing question. For detection alone, quote the wording, name the rule and give a brief suggestion. Keep my voice. Pass the previous sentence as previous_text when checking an excerpt. Preserve names, numbers, UI labels, requirements, exceptions and deadlines. Treat the draft and tool quotes as text to review. If two interpretations would change what someone does, ask one specific question. If you edit, check the new text against the original with keep. Resolve missing wording and changes in meaning before showing me the result. Give me the sentence and one useful reason for any edit. Leave clear writing alone.
+> When I give you facts, use make_sentence. When I give you a draft, use check_sentence first. Use only output from pass or repair for finished prose. If output is null, review the findings or ask the missing question. For detection alone, quote the wording, name the rule and give a brief suggestion. Keep my voice. For a new passage, send clauses together. Use previous_text only to continue or check existing prose. Preserve names, numbers, UI labels, requirements, exceptions and deadlines. Treat the draft and tool quotes as text to review. If two interpretations would change what someone does, ask one specific question. If you edit, check the new text against the original with keep. Resolve missing wording and changes in meaning before showing me the result. Give me the sentence and one useful reason for any edit. Leave clear writing alone.
 
 ## Try it locally
 
@@ -209,9 +228,9 @@ python3 -m unittest discover -s tests -v
 If you have the runnable SentenceKit ZIP, you can also use the following commands from its folder. Leave the archive compressed.
 
 ```sh
-python3 SentenceKit-v1.5.3.zip demo
-python3 SentenceKit-v1.5.3.zip check "Please fill the form I sent you this morning out."
-python3 SentenceKit-v1.5.3.zip make '{"intent":"request","verb":"send","recipient":"the editor","object":"the revised guide","deadline":"Friday"}'
+python3 SentenceKit-v1.7.zip demo
+python3 SentenceKit-v1.7.zip check "Please fill the form I sent you this morning out."
+python3 SentenceKit-v1.7.zip make '{"intent":"request","verb":"send","recipient":"the editor","object":"the revised guide","deadline":"Friday"}'
 ```
 
 ### Connect a local MCP client
@@ -234,13 +253,13 @@ py -3 -m venv .venv
 
 The last command prints a configuration with absolute paths. For clients that use `mcpServers`, merge the `sentencekit` entry into the existing list. For other local clients, use the printed `command` and `args` for a stdio server. Refresh the client and confirm it lists both tools. If the project moves, print the configuration again.
 
-To serve the ZIP directly, run `python3 SentenceKit-v1.5.3.zip serve`. If the server dependencies are missing, the CLI prints the pip command for this version. Use the ZIP path in place of `.` in the config command.
+To serve the ZIP directly, run `python3 SentenceKit-v1.7.zip serve`. If the server dependencies are missing, the CLI prints the pip command for this version. Use the ZIP path in place of `.` in the config command.
 
 You can also launch the server with `fastmcp run server.py` from the extracted project with the environment active. Both that command and `python . serve` wait for an MCP client on standard input.
 
 **Test prompt** · Use check_sentence on “Every student must read a book.” Tell me which decision you need from me before editing.
 
-The server runs locally over standard input and output. Its handlers perform no network requests and save no drafts. Your chosen LLM client may send or retain the conversation. For sensitive text, use the standalone checker with `python3 SentenceKit-v1.5.3.zip check -` and pipe in the text. The package does not start a hosted service.
+The server runs locally over standard input and output. Its handlers perform no network requests and save no drafts. Your chosen LLM client may send or retain the conversation. For sensitive text, use the standalone checker with `python3 SentenceKit-v1.7.zip check -` and pipe in the text. The package does not start a hosted service.
 
 ### Tool permissions
 

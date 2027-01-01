@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from itertools import pairwise
 
+from .inflection import verb_forms
 from .readability import tokenize
 
 _ROLES = set("""admin administrator agency analyst applicant approver auditor board clerk client
@@ -16,18 +17,9 @@ _SKIP = set("""i you he she they we it me him her them us this that these those 
 _AUX = set("can could may might must shall should will would have has had do does did".split())
 _DAYS = set("monday tuesday wednesday thursday friday saturday sunday today tomorrow yesterday".split())
 _NON_NAMES = _AUX | _DAYS | set("please now first next finally later also only always never just".split())
-_VERBS = {
-    form: row.split()[0] for row in (
-        "approve approves approved", "reject rejects rejected", "review reviews reviewed",
-        "sign signs signed", "submit submits submitted", "upload uploads uploaded",
-        "confirm confirms confirmed", "verify verifies verified", "update updates updated",
-        "check checks checked", "create creates created", "complete completes completed",
-        "send sends sent", "give gives gave given", "forward forwards forwarded",
-        "return returns returned", "assign assigns assigned", "share shares shared",
-        "deliver delivers delivered", "email emails emailed", "notify notifies notified",
-        "contact contacts contacted", "inform informs informed", "pay pays paid",
-    ) for form in row.split()
-}
+_ACTIONS = """approve reject review sign submit upload confirm verify update check create complete
+    send give forward return assign share deliver email notify contact inform pay""".split()
+_VERBS = {form: base for base in _ACTIONS for form in verb_forms(base, participle=True)}
 _DOUBLE = {"give", "send", "email", "pay"}
 _TRANSFER = _DOUBLE | {"forward", "return", "assign", "share", "deliver", "submit"}
 _DIRECT = {"notify", "contact", "inform", "email", "pay"}

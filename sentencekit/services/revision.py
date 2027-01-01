@@ -6,7 +6,7 @@ from collections import Counter
 from .inflection import BASE_VERBS, past_participle, realize, verb_form
 from .readability import tokenize
 from .roles import role_changes
-from .scope import compare_scope
+from .scope import SCOPE_QUESTION, compare_scope
 
 _WATCH = {
     "numbers": re.compile(r"(?<!\w)(?:[A-Za-z]+[-_]?)?[+$£€-]?\d+(?:[.,:/-]\d+)*(?:%|[a-z]+)?\b%?", re.I),
@@ -233,6 +233,8 @@ def _bag(regex, text):
 
 def changes(original, text, *, preserve_voice=True):
     """Compare selected markers as multisets. Keep case for exact UI labels."""
+    if original == text:
+        return {}
     equivalent, scope = compare_scope(original, text)
     if equivalent:
         return {}
@@ -265,10 +267,15 @@ def changes(original, text, *, preserve_voice=True):
             continue
         if old != new:
             differences[label] = {"removed": sorted((old - new).elements()), "added": sorted((new - old).elements())}
-    if assignments := _assignments(original, text):
+    # Splitting on "and" would incorrectly attach a shared condition to its
+    # nearest action. A position-only move is ambiguous in either direction.
+    if "scope_ambiguity" in scope:
+        differences.update(scope)
+    elif assignments := _assignments(original, text):
         differences["assignments"] = assignments
-    if scope and not assignments:
-        differences["scope"] = scope
+    else:
+        for key, evidence in scope.items():
+            differences.setdefault(key, evidence)
     return differences
 
 
@@ -283,6 +290,7 @@ def revision_hints(differences):
         ("conditions", "condition_change", "Check when the action applies and whether the condition is required."),
         ("attribution", "attribution_change", "Check who made the claim and which source supports it."),
         ("assignments", "assignment_change", "Check which action each condition, requirement, amount or deadline belongs to."),
+        ("scope_ambiguity", "scope_ambiguity", SCOPE_QUESTION),
         ("scope", "scope_change", "Check who acts and whether the same condition, obligation or source applies to both parts."),
     ):
         if marker in differences:

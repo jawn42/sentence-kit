@@ -1,7 +1,7 @@
 [
   {
     "name": "make_sentence",
-    "description": "Compose one sentence or a passage from supplied facts. Supply fragments without final punctuation. Read output only on pass or repair. Reject and flag withhold output. Check missing and questions before retrying.",
+    "description": "Compose one sentence or a passage from supplied facts. Use clauses for new multi-sentence writing. Use previous_text only for existing context. Supply fragments without final punctuation. Read output only on pass or repair. Reject and flag withhold output. Check missing and questions before retrying.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -747,6 +747,12 @@
             ]
           },
           "description": "Ordered clauses, each with its own intent. Omit top-level sentence fields."
+        },
+        "previous_text": {
+          "type": "string",
+          "description": "Optional preceding text. The last sentence gives pronoun and handoff context for the first sentence. Excluded from counts and checks.",
+          "minLength": 1,
+          "maxLength": 5000
         },
         "profile": {
           "type": "string",

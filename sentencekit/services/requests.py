@@ -19,7 +19,6 @@ _ACTION = re.compile(
     r"by\s+(?:noon|tomorrow|today|(?:mon|tues|wednes|thurs|fri|satur|sun)day)))?$",
     re.I,
 )
-_QUOTED = re.compile(r'''“[^”]*”|"[^"]*"|(?<!\w)['‘].*?['’](?!\w)|`[^`]*`''', re.S)
 _INTRO = re.compile(
     r"^(?:(?:if|when|once|after|before)\b[^,]*|(?:hi|hello|hey)(?: [\w-]+){0,2}|[\w-]+),\s*"
 )
@@ -39,19 +38,15 @@ _HANDOFF = re.compile(
 )
 
 
-def response_hints(words):
+def response_hints(words, text):
     """Yield at most one hint, using positions in the full, unmodified text."""
     if not words:
         return
-    source = words[0].string
-    start, end = words[0].start(), words[-1].end()
-    text = source[start:end]
+    start = words[0].start()
     match = _ACTION.search(text)
     if not match:
         return
     left, right = match.span("action")
-    if any(q.start() < start + left < q.end() for q in _QUOTED.finditer(source)):
-        return
 
     prefix = " ".join(text[:left].casefold().split())
     prefix = _INTRO.sub("", prefix, count=1)

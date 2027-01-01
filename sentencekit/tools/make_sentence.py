@@ -1,5 +1,7 @@
 """Compose one sentence or a passage from explicit facts."""
 
+import re
+
 from ..services.enforcement import evaluate, reject
 from ..services.inflection import ASPECTS, MODALS
 from ..services.passage import passage
@@ -78,10 +80,26 @@ MAKE = {
 }
 
 
+def _normalize_clause(fields, path=""):
+    """Resolve equivalent inputs before checking roles, references or shared scope."""
+    # All clause switches opt into a feature. Check options such as style_checks
+    # live outside the clause and keep their explicit false values.
+    clause = {key: value for key, value in fields.items() if value is not False}
+    if "qualification" in clause:
+        match = re.fullmatch(r"if +(\S.*)", clause.pop("qualification"), re.I)
+        if not match or clause.keys() & {"condition", "relation"}:
+            raise ValueError(path + "Supply qualification as an if-clause without another condition or relation.")
+        clause["condition"] = match[1]
+    if "how" in clause:
+        clause["how"] = [_normalize_clause(child) for child in clause["how"]]
+    return clause
+
+
 class MakeSentenceTool(SafeTool):
     name = "make_sentence"
     description = (
         "Compose one sentence or a passage from supplied facts. "
+        "Use clauses for new multi-sentence writing. Use previous_text only for existing context. "
         "Supply fragments without final punctuation. Read output only on pass or repair. "
         "Reject and flag withhold output. Check missing and questions before retrying."
     )
@@ -96,11 +114,15 @@ class MakeSentenceTool(SafeTool):
         options = {key: arguments.pop(key) for key in (*COMMON, *PLAN_CHECKS) if key in arguments}
         if not options.get("style_checks", True):
             return reject([], ["Generation requires style checks. Use check_sentence for a diagnostic without style."])
-        if "clauses" in arguments:
-            return passage(arguments["clauses"], options)
-        if arguments.keys() & {"actions", "layout", "how"}:
-            return passage([arguments], options)
-        text, missing, questions = plan(**arguments)
+        multiple = "clauses" in arguments
+        try:
+            clauses = [_normalize_clause(clause, f"clauses[{i}]: " if multiple else "")
+                       for i, clause in enumerate(arguments.get("clauses", [arguments]))]
+        except ValueError as exc:
+            return reject([], [str(exc)])
+        if multiple or clauses[0].keys() & {"actions", "layout", "how"}:
+            return passage(clauses, options)
+        text, missing, questions = plan(**clauses[0])
         if text is None:
             return reject(missing, questions)
         return evaluate(text, generating=True, **options)

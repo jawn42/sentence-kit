@@ -108,9 +108,11 @@ class AcceptanceTests(unittest.TestCase):
         self.assertIn("modals", check_sentence("I won't.", original="I shouldn't.")["changed_markers"])
 
     def test_composer_rechecks(self):
-        made = make_sentence(intent="request", verb="check out", object="it", deadline="5 p.m. Friday")
+        made = make_sentence(intent="request", verb="check out", object="it", deadline="5 p.m. Friday",
+                             previous_text="The book is available.")
         self.assertEqual(made["text"], "Could you check it out by 5 p.m. Friday?")
-        self.assertEqual(made, check_sentence(made["text"]))
+        self.assertEqual(made["likely_references"][0]["likely_antecedent"], "The book")
+        self.assertEqual(made["metrics"], check_sentence(made["text"])["metrics"])
         made = make_sentence(intent="instruction", verb="click", object="Submit", keep=["Save"])
         self.assertEqual(made["missing_required"], ["Save"])
         self.assertEqual(make_sentence(intent="statement", subject="I", verb="agree")["text"], "I agree.")

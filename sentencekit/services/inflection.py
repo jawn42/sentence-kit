@@ -1,7 +1,5 @@
 """Realize a supported English base verb using only caller-supplied grammar."""
 
-from .syntax import SEPARABLE
-
 # Spelling rules apply only to these known bases. Guessing from an arbitrary
 # string risks accepting an already inflected verb or a second clause.
 _REGULAR = frozenset("""
@@ -15,18 +13,18 @@ _REGULAR = frozenset("""
     edit email enable end enter escalate estimate evaluate execute expect explain export
     fail file fill finish fix follow forward generate grant handle hand help hope identify import
     implement improve include inform install invite issue join launch link list live load lock look
-    mail manage mark match merge migrate monitor move need notice notify offer open order organize
-    pass pause perform pick play point post prepare print prioritize process provide publish pull push
+    mail manage mark match mention merge migrate monitor move need notice notify offer open order organize
+    park pass pause perform pick place play point post postpone prepare print prioritize process provide publish pull push
     reach receive reassign recommend record reduce refresh register reject release remain remember
-    remind remove reopen replace reply report request require resolve respond restart restore
+    remind remove reopen replace reply report request require reschedule resolve respond restart restore
     return review revise save schedule search seem select share show sign sort start stay store study
     support switch sync talk test track translate travel try turn unblock unlock update upload use validate
     verify view visit wait walk want wash watch work
-    act admire approach bake belong breathe brush care celebrate climb
+    act admire approach bake bark belong breathe brush care celebrate climb
     compete consider cover cry dance decrease demonstrate discover enjoy explore
-    float gather greet happen hover imagine increase introduce jump laugh learn like listen love
+    float gather greet happen hire hover imagine increase introduce jump laugh learn like listen love
     measure observe orbit own paint participate practice promise rain raise rattle relax repair
-    repeat rest smile snow solve sound struggle tie train wish wonder worry
+    recruit repeat rest smile snow solve sound struggle tie train volunteer wish wonder worry
     boil bounce buckle burn camp carve cheer cool crack drain dry dust empty escape exercise expand fasten
     fetch fold fry glance glide guide heat hike hunt hurry knock land leak lift march melt miss mix pack peel
     plant pour race recycle refill roll rotate sail scratch seal shout slow sneeze spray stretch taste tighten
@@ -47,7 +45,7 @@ _PAST = {
     "go": "went", "grow": "grew",
     "have": "had", "hear": "heard", "hide": "hid", "hold": "held", "keep": "kept", "know": "knew",
     "lead": "led", "leave": "left", "lend": "lent", "let": "let", "lose": "lost", "make": "made",
-    "meet": "met", "pay": "paid", "put": "put", "read": "read", "redo": "redid", "resend": "resent",
+    "mean": "meant", "meet": "met", "pay": "paid", "put": "put", "read": "read", "redo": "redid", "resend": "resent",
     "reset": "reset",
     "run": "ran", "say": "said", "see": "saw", "sell": "sold", "send": "sent", "set": "set",
     "shut": "shut", "sleep": "slept", "speak": "spoke", "spend": "spent", "stand": "stood",
@@ -69,10 +67,21 @@ _PARTICIPLE = {
     "write": "written",
 }
 _DOUBLE_ING = _DOUBLE | set("begin cut dig forget get hit let put reset run set shut sit spin swim win".split())
-_STATIVE = {"belong", "know", "own", "prefer", "seem", "understand"}
+_STATIVE = {"belong", "know", "mean", "own", "prefer", "seem", "understand"}
 BASE_VERBS = _REGULAR | _DOUBLE | frozenset(_PAST) | {"be"}
+PARTICLES = {
+    "fill": ("in", "out"), "turn": ("in", "on", "off"), "carry": ("out",),
+    "hand": ("in", "out", "over"), "send": ("back", "out"), "set": ("up",),
+    "pick": ("up",), "put": ("off", "away", "down"), "take": ("down",), "point": ("out",),
+    "write": ("down",), "look": ("up",), "call": ("off",), "bring": ("up",),
+    "check": ("in", "off", "out"), "switch": ("on", "off"), "drop": ("off",),
+    "shut": ("down", "off"), "cross": ("out",), "print": ("out",),
+}
+SEPARABLE = frozenset(f"{base} {p}" for base, parts in PARTICLES.items() for p in parts)
 _PHRASES = SEPARABLE | {
     "agree on", "agree to", "agree with", "apply for", "ask for", "build on",
+    "arrive at", "arrive in", "fill in for", "listen for", "move on", "carry on", "go on",
+    "move on to", "move on from", "carry on with", "go on to", "go on with",
     "check on", "check with", "comply with", "depend on", "follow up", "follow up on", "follow up with",
     "get back to", "go to", "log in", "log in to", "log into", "log out", "look at", "look for",
     "look into", "pay for", "prepare for", "reach out to", "refer to", "reply to", "respond to",
@@ -83,6 +92,12 @@ _PHRASES = SEPARABLE | {
     "struggle with", "think about", "train for", "worry about",
 }
 MODALS = ("must", "can", "may", "will", "should", "could", "might", "would")
+CONTRACTIONS = {
+    "cannot": "can't", "will not": "won't", "would not": "wouldn't", "must not": "mustn't",
+    "should not": "shouldn't", "could not": "couldn't", "do not": "don't", "does not": "doesn't",
+    "has not": "hasn't", "have not": "haven't", "had not": "hadn't",
+    "did not": "didn't", "is not": "isn't", "are not": "aren't", "was not": "wasn't", "were not": "weren't",
+}
 ASPECTS = ("simple", "progressive", "perfect", "perfect_progressive")
 
 
@@ -116,6 +131,19 @@ def _ing(base):
     if base != "be" and base.endswith("e") and not base.endswith("ee"):
         return base[:-1] + "ing"
     return base + "ing"
+
+
+def verb_forms(base: str, *, participle=False, progressive=False) -> frozenset[str]:
+    """Recognize a known lemma and its finite forms, optionally including participles."""
+    if base not in BASE_VERBS:
+        raise ValueError(f"Unknown base verb: {base}")
+    forms = ({"be", "am", "is", "are", "was", "were"} if base == "be"
+             else {base, verb_form(base, False), verb_form(base, True)})
+    if participle:
+        forms.add(past_participle(base))
+    if progressive:
+        forms.add(_ing(base))
+    return frozenset(forms)
 
 
 def is_supported_base(verb):
@@ -236,12 +264,28 @@ def realize(*, intent: str, verb: str, subject: str = "", tense: str | None = No
     return (finite + " " + rest).rstrip()
 
 
-# A spelling shared with a finite verb ("run", "read") is inconclusive.
-_THIRDS = frozenset(verb_form(v, False) for v in BASE_VERBS - {"be"}) | {"is"}
-_NONFINITE = ((frozenset(_ing(v) for v in BASE_VERBS) | frozenset(_PARTICIPLE.values()))
-              - BASE_VERBS - frozenset(_PAST.values()))
-_INFLECTED = (_THIRDS | frozenset(verb_form(v, True) for v in BASE_VERBS - {"be"}) |
-              _NONFINITE | {"am", "are", "was", "were"}) - BASE_VERBS
+THIRD_BASES = {verb_form(v, False): v for v in BASE_VERBS - {"be"}}
+FINITE_FORMS = frozenset(THIRD_BASES) | frozenset(verb_form(v, True) for v in BASE_VERBS - {"be"}) | {
+    "am", "is", "are", "was", "were",
+}
+
+
+def _index_inflections():
+    """Ignore spellings shared with a base verb and withhold ambiguous suggestions."""
+    index = {}
+    for base in BASE_VERBS:
+        for form in verb_forms(base, participle=True, progressive=True) - BASE_VERBS:
+            index[form] = base if form not in index else None
+    return index
+
+
+_INFLECTED = _index_inflections()
+_NONFINITE = _INFLECTED.keys() - FINITE_FORMS
+
+
+def inflected_base(word: str) -> str | None:
+    """Return the unique base of a known inflection, never guess for a bare verb."""
+    return _INFLECTED.get(word)
 
 
 def check_base(verb):
@@ -274,7 +318,7 @@ def agreement_conflict(subject, form):
         return not third and subject != "i"
     if form == "were":
         return third or subject == "i"
-    if form in _THIRDS:
+    if form == "is" or form in THIRD_BASES:
         return not third
     # "She cut the ribbon" and "She read the note" can both be past.
     return third and form in BASE_VERBS and form not in _PAST.values() and form != "be"

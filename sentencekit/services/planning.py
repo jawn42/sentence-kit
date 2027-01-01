@@ -2,8 +2,17 @@
 
 import re
 
+from .agreement import likely_plural_subject
 from .compose import IMPLICIT_ACTORS, compose, fragment, inline_case
-from .inflection import agreement_conflict, check_base, needs_number, realize
+from .frames import RECIPIENT_PREP, normalize_frame, required_arguments, validate_fields
+from .inflection import (
+    CONTRACTIONS,
+    MODALS,
+    agreement_conflict,
+    check_base,
+    needs_number,
+    realize,
+)
 from .roles import role_number
 from .syntax import OBJECT_PRONOUNS
 
@@ -13,8 +22,6 @@ _RELATIONS = {"because": "reason", "but": "contrast", "so": "consequence",
 _QUESTIONS = {
     "verb": "What action or state should the sentence express?",
     "subject": "Who or what performs the action or has this property?",
-    "object": "What does the action apply to?",
-    "complement": "What description or state completes the sentence?",
     "statement": "What happened or what needs explaining?",
     "reason": "Why did this happen?",
     "contrast": "What contrasting point should follow?",
@@ -24,30 +31,46 @@ _QUESTIONS = {
     "action": "What will the recipient do?",
     "number": "Is the subject grammatically singular or plural?",
 }
-# Only enforce familiar frames. Many English verbs have intransitive uses.
-_TRANSITIVE = set("""have has had send submits submit sent sends attaches attach attached selects select selected
-    uploads upload uploaded publishes publish published approve approves approved
-    review reviews reviewed provide provides provided include includes included
-    require requires required contain contains contained give gives gave""".split()) | {"fill out", "fill in"}
-_LINKING = {"am", "be", "is", "are", "was", "were", "seem", "seems", "seemed", "become", "becomes", "became"}
-_TO = set("give send show offer tell lend teach read write bring hand mail pass sell forward".split())
-_FOR = set("buy make get find".split())
-_INDIRECT = _TO | _FOR | set("""gave gives sent sends showed shows offered offers told tells lent lends taught teaches
-    reads wrote writes brought brings handed hands mailed mails passed passes sold sells forwarded forwards
-    bought buys made makes got gets found finds""".split())
-_CONTRACTIONS = {
-    "cannot": "can't", "will not": "won't", "would not": "wouldn't", "must not": "mustn't",
-    "should not": "shouldn't", "could not": "couldn't", "do not": "don't", "does not": "doesn't",
-    "has not": "hasn't", "have not": "haven't", "had not": "hadn't",
-    "did not": "didn't", "is not": "isn't", "are not": "aren't", "was not": "wasn't", "were not": "weren't",
-}
+_DO = {"do", "does", "did"}
+_NEGATIVE_HEADS = {short: full.split()[0] for full, short in CONTRACTIONS.items()
+                   if full.split()[0] in {*MODALS, "cannot", *_DO}} | {"cannot": "cannot"}
 
 
-def _missing(intent, slots):
+def _action(intent, verb):
+    """Identify the action for frame checks without rewriting a supplied phrase."""
+    if intent in {"request", "instruction"}:
+        verb = verb.removeprefix("please ")
+    if intent == "instruction":
+        return re.sub(r"^(?:do not|don't) ", "", verb)
+    if intent in {"request", "recommendation"}:
+        return verb.removeprefix("not ")
+    if intent in {"statement", "uncertainty"}:
+        head, _, rest = verb.partition(" ")
+        if head in MODALS or (head in _DO and rest.startswith("not ")):
+            return rest.removeprefix("not ")
+        if head in _NEGATIVE_HEADS:
+            return rest
+    return verb
+
+
+def _check_phrase(intent, verb, action, subject):
+    """Check the finite verb first, then the base after a prefix or auxiliary."""
+    if intent in {"statement", "uncertainty"}:
+        head = verb.partition(" ")[0]
+        if verb == "be" or agreement_conflict(subject, _NEGATIVE_HEADS.get(head, head)):
+            raise ValueError("Check agreement or use the base verb with tense.")
+        if action == verb:
+            return
+    if re.match(r"(?:to|not|do not|please)\b", action) or action.partition(" ")[0] in _NEGATIVE_HEADS:
+        raise ValueError("Supply a base action. Use negative=true for negation.")
+    check_base(action)
+
+
+def _missing(intent, slots, frame):
     if intent == "appreciation":
-        return []
+        return {}
     if intent == "explanation":
-        return [k for k in ("statement", "reason") if k not in slots]
+        return {k: _QUESTIONS[k] for k in ("statement", "reason") if k not in slots}
     required = []
     if intent not in IMPLICIT_ACTORS:
         required.append("subject")
@@ -56,18 +79,14 @@ def _missing(intent, slots):
         required.extend(["recipient", "action"])
     if "relation" in slots:
         required.append(_RELATIONS[slots["relation"]])
-    action = slots.get("verb", "").strip().casefold()
-    bare = re.sub(r"^(?:(?:must|might|may|will|should|would|can|could)(?: not)?|cannot|"
-                  r"do not|don['’]t|not) ", "", action)
-    if intent != "purpose" and (bare in _TRANSITIVE or "recipient" in slots or re.search(r" (?:to|with|for|on|about|into|of|at)$", bare)):
-        required.append("object")
-    if bare in _LINKING and "object" not in slots:
-        required.append("complement")
+    questions = {key: _QUESTIONS[key] for key in required}
+    if intent != "purpose":
+        questions.update(required_arguments(frame, slots))
     subject = slots.get("subject", "").strip().casefold()
     if subject and "modal" not in slots and needs_number(
-            subject, "have" if slots.get("necessity") else action, slots.get("tense"), slots.get("aspect", "simple")):
-        required.append("number")
-    return [field for field in required if field not in slots]
+            subject, "have" if slots.get("necessity") else frame, slots.get("tense"), slots.get("aspect", "simple")):
+        questions["number"] = _QUESTIONS["number"]
+    return {key: prompt for key, prompt in questions.items() if key not in slots}
 
 
 def _explain(parts):
@@ -75,6 +94,12 @@ def _explain(parts):
         raise ValueError("An explanation takes a statement and reason joined by because.")
     point = fragment("statement", parts["statement"])
     reason = fragment("reason", parts["reason"])
+    # A lone determiner phrase or a simple "noun of noun" heading has no
+    # predicate. Decline these without trying to parse arbitrary clauses.
+    for name, clause in (("statement", point), ("reason", reason)):
+        if re.fullmatch(r"(?:the|an?|this|that|our|their|your|my) [\w-]+"
+                        r"(?: of (?:(?:the|an?|our|their|your|my) )?[\w-]+)?", clause, re.I):
+            raise ValueError(f"Supply a complete clause with a subject and verb for {name}.")
     if re.search(r"\bbecause$", point, re.I):
         raise ValueError("Omit the connector from statement.")
     if not re.match(r"[a-z][A-Z]", point):
@@ -83,7 +108,7 @@ def _explain(parts):
     return sentence if sentence.endswith(".") else sentence + "."
 
 
-def _render(intent, parts):
+def _render(intent, parts, verb, action, frame):
     if parts.get("subject", "").strip().casefold() in {"me", "him", "her", "us", "them"}:
         raise ValueError("Use a subject pronoun for subject.")
     if any(parts.get(slot, "").strip().casefold() in {"i", "he", "she", "we", "they"}
@@ -123,7 +148,6 @@ def _render(intent, parts):
     relation = parts.pop("relation", None)
     if relation in _CONDITIONS:
         parts["condition_type"] = relation
-    verb = parts["verb"].strip().casefold()
     negative = parts.get("negative") or re.search(r"\b(?:not|never|cannot)\b|n['’]t\b", verb)
     if re.match(r"may not\b", verb):
         raise ValueError("Clarify whether 'may not' expresses a prohibition or uncertainty.")
@@ -140,29 +164,18 @@ def _render(intent, parts):
         raise ValueError("Clarify whether the deadline limits the action or the prohibition.")
     subject = parts.get("subject", "").strip()
     number = role_number(subject)
+    if not number and likely_plural_subject(subject):
+        number = "plural"
     if number and "number" in features and features["number"] != number:
         raise ValueError("The supplied number conflicts with the subject.")
     if not features:
-        if intent in IMPLICIT_ACTORS or intent == "recommendation":
-            if intent != "instruction" and re.match(r"do(?: not|n['’]t)\b", verb):
-                raise ValueError("Supply the base verb with negative=true.")
-            bare = re.sub(r"^(?:not|do not|don['’]t|please) ", "", verb)
-            if bare == verb and verb in {"do not", "don't", "don’t", "not", "please"}:
-                raise ValueError("Supply a main verb.")
-            check_base(bare)
-        else:
-            agreement = {"singular": "it", "plural": "they"}.get(number, subject)
-            if verb == "be" or agreement_conflict(agreement, verb.split()[0]):
-                raise ValueError("Check agreement or use the base verb with tense.")
-            modal = re.match(r"^(?:(?:must|might|may|will|should|would|can|could)(?: not)?|cannot) (.+)", verb)
-            if modal:
-                check_base(modal[1])
+        agreement = {"singular": "it", "plural": "they"}.get(number, subject)
+        _check_phrase(intent, verb, action, agreement)
     if "recipient" in parts:
-        if verb not in _INDIRECT:
+        if frame not in RECIPIENT_PREP:
             raise ValueError("This verb has no supported recipient pattern. Specify the preposition explicitly.")
-        if ("complement" not in parts and parts["object"].strip().casefold() in OBJECT_PRONOUNS
-                and verb in _TO | _FOR):
-            prep = "to" if verb in _TO else "for"
+        if "complement" not in parts and parts["object"].strip().casefold() in OBJECT_PRONOUNS:
+            prep = RECIPIENT_PREP[frame]
             recipient = fragment("recipient", parts.pop("recipient"))
             if re.match(r"^(to|for)\b", recipient, re.I):
                 raise ValueError("Supply a bare recipient.")
@@ -175,7 +188,7 @@ def _render(intent, parts):
     if parts.pop("contract", False):
         if not features.get("negative"):
             raise ValueError("Use contract only with negative=true.")
-        for full, short in _CONTRACTIONS.items():
+        for full, short in CONTRACTIONS.items():
             if parts["verb"] == full or parts["verb"].startswith(full + " "):
                 parts["verb"] = short + parts["verb"][len(full):]
                 break
@@ -200,15 +213,14 @@ def plan(intent, **slots):
     for key, value in slots.items():
         if isinstance(value, str) and not any(c.isalnum() for c in value):
             return None, [], [f"Supply words or numbers for {key}."]
-    if "qualification" in slots:
-        if "condition" in slots or "relation" in slots or not re.fullmatch(
-                r"if +\S.*", slots["qualification"], re.I):
-            return None, [], ["Supply qualification as an if-clause without another condition or relation."]
-        slots["condition"] = slots.pop("qualification").split(maxsplit=1)[1]
-    missing = _missing(intent, slots)
+    verb = " ".join(slots.get("verb", "").casefold().replace("’", "'").split())
+    action = _action(intent, verb)
+    frame = normalize_frame(action, slots)
+    missing = _missing(intent, slots, frame)
     if missing:
-        return None, missing, [_QUESTIONS[key] for key in missing]
+        return None, list(missing), list(missing.values())
     try:
-        return _render(intent, slots), [], []
+        validate_fields(intent, frame, slots)
+        return _render(intent, slots, verb, action, frame), [], []
     except ValueError as exc:
         return None, [], [str(exc)]
