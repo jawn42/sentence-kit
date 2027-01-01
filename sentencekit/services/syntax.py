@@ -28,10 +28,10 @@ _FORMS = {form: (verbs.split()[0], particles.split())
 SEPARABLE = frozenset(f"{base} {p}" for base, parts in _FORMS.values() for p in parts)
 
 _DETERMINERS = set("a an the our my your its their his her this that these those each every".split())
-_PRONOUNS = set("it them me us him her you".split())
+OBJECT_PRONOUNS = frozenset("it them me us him her you".split())
 _BOUNDARY = set("and or but so because if although while then".split())
 _CLAUSE = _BOUNDARY | set("as once unless when until before after since where whether whenever".split())
-_OBJECT_START = _DETERMINERS | _PRONOUNS
+_OBJECT_START = _DETERMINERS | OBJECT_PRONOUNS
 _TAIL = _CLAUSE | set("by for to with from today tomorrow now please again too".split())
 _RELATIVE = {"that", "which", "who", "whom"}
 _MODIFIER = _RELATIVE | set("of for with from on in under during after before by".split())
@@ -78,7 +78,7 @@ def _particle_links(words):
             advice = ""
             if gap >= 5:
                 advice = f"Try moving “{part}” next to “{verb}” before the long object."
-            elif not gap and following in _PRONOUNS and j + 2 == len(words):
+            elif not gap and following in OBJECT_PRONOUNS and j + 2 == len(words):
                 advice = f"If “{following}” is the object, try “{verb} {following} {part}”."
             yield _link("verb_particle", i, j, advice)
             claimed.add(j)

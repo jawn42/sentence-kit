@@ -6,9 +6,11 @@ import sys
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 from sentencekit import __version__, call
-from sentencekit.contracts import INSTRUCTIONS, TOOLS
+from sentencekit.examples.replay import load_examples
+from sentencekit.tools import SAFE_TOOLS
 
 
 @unittest.skipUnless(find_spec("fastmcp") and find_spec("mcp"),
@@ -20,11 +22,10 @@ class MCPTests(unittest.TestCase):
         from sentencekit.server import mcp
 
         self.assertIsInstance(mcp, FastMCP)
-        cases = Path(__file__).resolve().parents[1] / "sentencekit" / "examples" / "calls.json"
 
         async def check_examples():
             async with Client(mcp) as client:
-                for example in json.loads(cases.read_text(encoding="utf-8")):
+                for example in load_examples():
                     result = await client.call_tool(example["name"], example["arguments"])
                     self.assertEqual(result.structured_content, call(**example))
                 error = await client.call_tool("check_sentence", {"text": "   "}, raise_on_error=False)
@@ -36,26 +37,32 @@ class MCPTests(unittest.TestCase):
         asyncio.run(asyncio.wait_for(self.exercise_server(), timeout=25))
 
     async def exercise_server(self):
-        from mcp import ClientSession, StdioServerParameters
+        from mcp import ClientSession, StdioServerParameters, types
         from mcp.client.stdio import stdio_client
+
+        from sentencekit.server import INSTRUCTIONS
+
         root = Path(__file__).resolve().parents[1]
         target = os.environ.get("SENTENCEKIT_TEST_TARGET", str(root))
         params = StdioServerParameters(command=sys.executable, args=[target, "serve"])
+        # Advertise elicitation support so an unexpected prompt cannot go unnoticed.
+        prompt = AsyncMock(return_value=types.ElicitResult(action="decline"))
         async with stdio_client(params) as (reader, writer):
-            async with ClientSession(reader, writer) as client:
+            async with ClientSession(reader, writer, elicitation_callback=prompt) as client:
                 init = await client.initialize()
                 self.assertEqual(init.serverInfo.name, "sentencekit")
                 self.assertEqual(init.serverInfo.version, __version__)
                 self.assertEqual(init.instructions, INSTRUCTIONS)
                 tools = (await client.list_tools()).tools
-                self.assertEqual({tool.name for tool in tools}, set(TOOLS))
+                self.assertCountEqual([tool.name for tool in tools], SAFE_TOOLS.keys())
                 for tool in tools:
-                    self.assertEqual(tool.inputSchema, TOOLS[tool.name]["inputSchema"])
-                    self.assertEqual(tool.description, TOOLS[tool.name]["description"])
-                    self.assertTrue(tool.annotations.readOnlyHint)
-                    self.assertTrue(tool.annotations.idempotentHint)
-                    self.assertFalse(tool.annotations.destructiveHint)
-                    self.assertFalse(tool.annotations.openWorldHint)
+                    registered = SAFE_TOOLS[tool.name]
+                    self.assertEqual(tool.inputSchema, registered.input_schema)
+                    self.assertEqual(tool.description, registered.description)
+                    self.assertIs(tool.annotations.readOnlyHint, True)
+                    self.assertIs(tool.annotations.idempotentHint, True)
+                    self.assertIs(tool.annotations.destructiveHint, False)
+                    self.assertIs(tool.annotations.openWorldHint, False)
                 for name, args in [
                     ("check_sentence", {"text": "Every student must read a book."}),
                     ("make_sentence", {"clauses": [
@@ -125,3 +132,4 @@ class MCPTests(unittest.TestCase):
                     self.assertTrue(result.isError, (name, args))
                 clean = await client.call_tool("check_sentence", {"text": "I agree."})
                 self.assertEqual(clean.structuredContent["findings"], [])
+        prompt.assert_not_called()

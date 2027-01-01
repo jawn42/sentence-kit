@@ -4,7 +4,7 @@ import re
 
 from .analysis import analyze_text
 from .revision import changes
-from .style import _mask
+from .style import mask_protected
 
 # Ambiguity, actor changes and tone never have automatic fixes. Avoid replacing
 # an embedded noun ("the review") or a named deliverable. Match exact forms.
@@ -96,7 +96,7 @@ def _repair(report, options):
     if "heads" in options or report.get("omitted_findings"):
         return
     text = report["text"]
-    masked = _mask(text, options.get("keep", ()))
+    masked = mask_protected(text, options.get("keep", ()))
     edits = []
     for item in report["findings"]:
         edit = _edit(text, masked, item)

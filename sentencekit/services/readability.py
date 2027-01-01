@@ -2,6 +2,16 @@
 
 import re
 
+MAX_SENTENCES = 50
+MAX_CHARACTERS = 5000
+WORD_LIMITS = {"everyday": 25, "procedure": 20}
+
+
+def word_limit(profile, override):
+    """Use the supplied limit or the default for this writing profile."""
+    return override if override is not None else WORD_LIMITS.get(profile, WORD_LIMITS["everyday"])
+
+
 # Keep the last period of an abbreviation in the gap between words. This lets
 # us distinguish an initialism followed by a new sentence from a decimal point.
 _WORD = re.compile(

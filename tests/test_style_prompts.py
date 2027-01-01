@@ -5,7 +5,7 @@ import unittest
 from sentencekit import check_sentence
 from sentencekit.services.readability import tokenize
 from sentencekit.services.rules import local_hints
-from sentencekit.services.style import _mask, style_hints
+from sentencekit.services.style import mask_protected, style_hints
 
 
 def style(text, **options):
@@ -106,7 +106,7 @@ class ReviewPrompts(unittest.TestCase):
                 "Open `Make a decision on the draft`. Try [the link](./utilize).\n"
                 "We might possibly improve. We could potentially improve.")
         keep = ["might possibly"]
-        self.assertEqual(len(_mask(text, keep)), len(text))
+        self.assertEqual(len(mask_protected(text, keep)), len(text))
         result = check_sentence(text, style_checks=True, keep=keep)
         self.assertEqual([i["quote"] for i in result["findings"]], ["could potentially"])
         self.assertEqual(result["findings"][0]["span"][0], text.rindex("could potentially"))

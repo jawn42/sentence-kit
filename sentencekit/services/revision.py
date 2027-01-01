@@ -3,7 +3,7 @@
 import re
 from collections import Counter
 
-from .inflection import _BASES, _PARTICIPLE, _form, realize
+from .inflection import BASE_VERBS, past_participle, realize, verb_form
 from .readability import tokenize
 from .roles import role_changes
 from .scope import compare_scope
@@ -211,7 +211,7 @@ def _numbers(text):
     return values
 
 
-_PARTICIPLES = {_PARTICIPLE.get(v, _form(v, True)): _form(v, True) for v in _BASES - {"be"}}
+_PARTICIPLES = {past_participle(v): verb_form(v, True) for v in BASE_VERBS - {"be"}}
 _NP = r"(?:the|a|an|our|your|my|their)(?: [a-z-]+){1,3}"
 _PASSIVE = re.compile(rf"({_NP}) (?:was|were) ([a-z]+)((?: (?:up|down|out|off|in|on|over))?) by "
                       rf"({_NP}?)((?: (?:at|on|before|after|by) [\w: -]+)?)\.?")

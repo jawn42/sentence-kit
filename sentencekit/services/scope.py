@@ -4,7 +4,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from .inflection import _BASES, _form
+from .inflection import BASE_VERBS, verb_form
 from .readability import tokenize
 
 _ACTOR = re.compile(r"(?:[a-z-]+|(?:the|a|an|each|every|our|my|their|your|this|that) [a-z-]+(?: [a-z-]+)?)")
@@ -20,8 +20,8 @@ _REPORT = re.compile(
     r"according to (?:the )?[a-z-]+,?) (?:that )?(.+)$")
 _JOIN = re.compile(r",? (and|or) (?:then )?")
 _NEGATIVE = ("not", "n't", "never")
-_THIRD = {_form(base, False): base for base in _BASES - {"be"}}
-_FINITE = set(_THIRD) | {_form(base, True) for base in _BASES - {"be"}} | {
+_THIRD = {verb_form(base, False): base for base in BASE_VERBS - {"be"}}
+_FINITE = set(_THIRD) | {verb_form(base, True) for base in BASE_VERBS - {"be"}} | {
     "am", "is", "are", "was", "were", "has", "had",
 }
 
@@ -52,10 +52,10 @@ def _predicate(part, inherit=None):
         if m := _FORCE.match(body):
             force, body = m[0].strip(), body[m.end():]
         head = body.partition(" ")[0]
-        if head in _BASES or (actor or inherit) and not force and head in _FINITE:
+        if head in BASE_VERBS or (actor or inherit) and not force and head in _FINITE:
             if not actor and inherit:
                 actor = inherit.actor
-                if not force and head in _BASES:
+                if not force and head in BASE_VERBS:
                     force = inherit.force
             # Agreement repair is harmless only after the subject is resolved.
             if actor and force == "has to":
@@ -120,7 +120,7 @@ def _units(text):
                 # “Do not X and Y” can prohibit the combination alone.
                 # “Do not have to X or Y” does not mean “do not Y”.
                 negative_and = a.force.endswith(_NEGATIVE) and " and " in line
-                nested = any(word in _BASES for word in re.findall(r"\bto ([a-z]+)", a.predicate))
+                nested = any(word in BASE_VERBS for word in re.findall(r"\bto ([a-z]+)", a.predicate))
                 if negative_and or nested:
                     unchanged.append(raw)  # Never waive the original marker checks here.
         units.extend((unit, raw) for unit in parsed)

@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 from sentencekit import call
-from sentencekit.contracts import TOOLS
+from sentencekit.examples.replay import load_examples
+from sentencekit.tools import SAFE_TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -11,11 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 class PublishedExamples(unittest.TestCase):
     def test_schema_export_matches(self):
         schemas = json.loads((ROOT / "tools.json").read_text(encoding="utf-8"))
-        self.assertEqual(schemas, list(TOOLS.values()))
+        self.assertEqual(schemas, [tool.describe() for tool in SAFE_TOOLS.values()])
 
     def test_example_calls(self):
-        calls = json.loads((ROOT / "sentencekit" / "examples" / "calls.json").read_text(encoding="utf-8"))
-        rows = [call(**example) for example in calls]
+        rows = [call(**example) for example in load_examples()]
         self.assertEqual(rows[0]["text"], "Could you send the editor the revised guide by Friday?")
         self.assertEqual(rows[1]["text"], "If the total matches the invoice, click Submit.")
         self.assertEqual(rows[3]["findings"][0]["candidate"], rows[4]["text"])

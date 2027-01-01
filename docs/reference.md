@@ -1,4 +1,4 @@
-# SentenceKit 1.5.0 · Tool reference
+# SentenceKit 1.5.3 · Tool reference
 
 ## Choose a tool
 
@@ -202,7 +202,7 @@ The `unfinished_clause` prompt catches some trailing connectors. The `duplicate_
 For `check_sentence`, pass `previous_text` with up to 5,000 characters. The checker uses only its last sentence to interpret a pronoun or a short handoff in the first sentence of `text`. A preceding thank-you for handling one named task can make a phrase like “see this through” clear. This rule uses the immediately preceding sentence only. Inside a passage, the preceding sentence in `text` takes over. No context persists across calls. `previous_text` never counts toward the target's word count, offsets, required phrases or revision checks.
 
 ```sh
-python3 SentenceKit-v1.5.zip check "It is ready." --previous-text "I uploaded the file."
+python3 SentenceKit-v1.5.3.zip check "It is ready." --previous-text "I uploaded the file."
 ```
 
 A likely match appears in `likely_references` with the pronoun, likely antecedent, 1-based target sentence, source field and 1-based source sentence. When the checker recognizes a link, it skips the related reference and flow prompts. It prefers the direct object in phrases such as “I made a guide for the form.” A coordinated list of separate items keeps the reference warning. The inferred link may be wrong, so check the writer’s intent.
@@ -240,7 +240,7 @@ python3 -m unittest discover -s tests -v
 python3 . check-json '{"text":"Click Submit if the totals match.","profile":"procedure"}'
 ```
 
-Install `requirements.txt` and rerun the tests with that interpreter to include the server. The native FastMCP client exercises the example calls in memory. The MCP Python SDK client starts a stdio subprocess, negotiates the protocol, discovers the tools, checks both return formats, rejects invalid inputs and verifies that the next valid call succeeds.
+Follow the [local setup](../README.md#connect-a-local-mcp-client) to include the server tests. The native FastMCP client exercises the example calls in memory. The MCP Python SDK client starts a stdio subprocess, negotiates the protocol, discovers the tools, checks both return formats, rejects invalid inputs and verifies that the next valid call succeeds.
 
 The standalone FastMCP instance lives at `sentencekit.server.mcp`. The root `server.py` exposes it for the FastMCP CLI. The `SentenceTool` adapter uses the same explicit schemas as `tools.json`. It returns `ToolResult` with structured data and a text representation. The CLI loads the adapter only when you run `serve`.
 
@@ -249,16 +249,29 @@ For another function-calling host, the adapter can be as small as this.
 ```python
 import json
 from sentencekit import call
-from sentencekit.contracts import TOOLS, INSTRUCTIONS
+from sentencekit.tools import SAFE_TOOLS
 
-# Provide INSTRUCTIONS as guidance and format these definitions for your host.
-functions = [
-    {"name": t["name"], "description": t["description"], "parameters": t["inputSchema"]}
-    for t in TOOLS.values()
-]
+functions = []
+for tool in SAFE_TOOLS.values():
+    spec = tool.describe()
+    functions.append({"name": spec["name"], "description": spec["description"],
+                      "parameters": spec["inputSchema"]})
 
 def handle_tool(name, arguments_json):
     return call(name, json.loads(arguments_json))
 ```
 
-The registry accepts only the two tool names. The host should report input errors to the model for correction. The two handlers live in `sentencekit/tools/`. Edit the modules under `sentencekit/services/` to change style prompts in `style.py`, revision checks in `revision.py` and `roles.py`, wording and distance checks in `rules.py` or `syntax.py`, grammar in `grammar.py` and `agreement.py`, request and pronoun checks in `requests.py` and `references.py`, planning in `planning.py`, verb forms in `inflection.py`, templates in `compose.py` and release decisions in `enforcement.py`. The interface definitions live in `sentencekit/contracts.py`. After changing a contract, refresh the export with `python3 . schema > tools.json` and run the tests.
+### How to maintain a tool
+
+The registered instances in `sentencekit.tools.SAFE_TOOLS` supply descriptions, schemas and execution for all three interfaces. The Python convenience functions use those same instances. The MCP adapter adds protocol annotations, and the CLI reads its profile choices and defaults from the checker schema.
+
+1. Edit `sentencekit/tools/check_sentence.py` or `sentencekit/tools/make_sentence.py` to change a tool’s description, arguments or handler. Put fields that both tools need in `sentencekit/tools/schema.py`. The offline validator supports a subset of JSON Schema. Extend it and its tests when introducing a new schema feature.
+2. Put language logic under `sentencekit/services/`. For example, change inflection in `inflection.py`, passage planning in `passage.py` and revision checks in `revision.py`.
+3. Run `make schema` to refresh the generated `tools.json`. Use `SAFE_TOOLS[name].describe()` for a copy of one definition and `SAFE_TOOLS[name].validate(arguments)` to check inputs without executing the tool. Edit MCP instructions in `sentencekit/server.py`. The offline entry points work without importing that module.
+4. Run `make lint` and `make test`. Use `make test-offline` for the standard-library suite. The tests compare discovery, schemas, example outputs and validation across clients.
+
+### Read-only registration
+
+`SafeTool.invoke()` validates the arguments before calling the implementation. A subclass can extend validation for relationships between fields. The registry accepts only explicit `SafeTool` instances and refuses duplicate names. The MCP adapter marks each registered tool as read-only, non-destructive, idempotent and closed-world. Neither tool sends an MCP request for user input.
+
+The base class describes an implementation contract. It cannot prevent arbitrary Python code from causing side effects. Review any new implementation for file writes, network calls, subprocesses, prompts and changes to caller data before registration. Keep actions with side effects outside this registry. The host decides whether to request confirmation.

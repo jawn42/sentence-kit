@@ -4,7 +4,7 @@ import unittest
 from copy import deepcopy
 
 from sentencekit import make_sentence
-from sentencekit.contracts import validate
+from sentencekit.tools.make_sentence import MAKE_SENTENCE
 
 STEPS = [{"verb": "read", "object": "the card"}, {"verb": "open", "object": "the box"}]
 INTRO = {"intent": "instruction", "verb": "open", "object": "a draft", "object_id": "d"}
@@ -19,7 +19,7 @@ class PlanTests(unittest.TestCase):
                     {"clauses": [{"intent": "instruction", "actions": STEPS + [{"verb": "wait", "modal": "can"}]}]},
                     {"clauses": [{"intent": "instruction", "clauses": [INTRO]}]}]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                validate("make_sentence", bad)
+                MAKE_SENTENCE.validate(bad)
 
     def test_actor_changes_and_no_mutation(self):
         plan = [{"intent": "permission", "verb": "send", "recipient": "you",

@@ -6,8 +6,7 @@ from fastmcp import FastMCP
 from fastmcp.tools import Tool, ToolResult
 from mcp.types import ToolAnnotations
 
-from ...contracts import TOOLS
-from ...tools import call
+from ...tools import SAFE_TOOLS, call
 
 
 class SentenceTool(Tool):
@@ -23,7 +22,8 @@ class SentenceTool(Tool):
 
 def register_tools(mcp: FastMCP) -> None:
     """Register the two tools with read-only annotations and strict schemas."""
-    for spec in TOOLS.values():
+    for tool in SAFE_TOOLS.values():
+        spec = tool.describe()
         mcp.add_tool(SentenceTool(
             name=spec["name"],
             description=spec["description"],

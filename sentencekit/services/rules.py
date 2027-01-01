@@ -3,7 +3,7 @@
 import re
 
 from .readability import tokenize
-from .style import _mask
+from .style import mask_protected
 
 # Wording suggestions are deliberately short and local. A reviewer chooses the
 # tense and decides whether a phrase has a special meaning in context.
@@ -53,7 +53,7 @@ def _hint(rule, suggestion, start, end, kind="review"):
 def local_hints(words, profile, *, keep=()):
     """Return hints on one sentence. All positions refer to the full input."""
     start, end = words[0].start(), words[-1].end()
-    text = _mask(words[0].string, keep)[start:end]
+    text = mask_protected(words[0].string, keep)[start:end]
 
     def mark(code, message, match):
         return _hint(code, message, start + match.start(), start + match.end())

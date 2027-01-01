@@ -5,12 +5,12 @@ import re
 from .agreement import agreement_hints
 from .grammar import indirect_hints
 from .inflection import agreement_conflict, is_supported_base
-from .readability import metrics, tokenize
+from .readability import MAX_SENTENCES, metrics, tokenize, word_limit
 from .references import check_reference
 from .requests import response_hints
 from .revision import changes, revision_hints
 from .rules import contains_literal, flow_hint, local_hints, term_in
-from .style import _mask, style_hints
+from .style import mask_protected, style_hints
 from .syntax import analyze
 
 
@@ -35,11 +35,11 @@ def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=()
     groups = tokenize(text)
     if not groups:
         raise ValueError("Supply at least one word of English text.")
-    if len(groups) > 50:
-        raise ValueError("Check no more than 50 sentences at a time.")
+    if len(groups) > MAX_SENTENCES:
+        raise ValueError(f"Check no more than {MAX_SENTENCES} sentences at a time.")
     if heads is not None and len(groups) != 1:
         raise ValueError("Supply heads for exactly one sentence at a time.")
-    limit = max_words if max_words is not None else (20 if profile == "procedure" else 25)
+    limit = word_limit(profile, max_words)
     rows, findings = [], []
     report = {"text": text, "metrics": metrics(groups), "sentences": rows, "findings": findings}
     context = tokenize(previous_text) if previous_text else []
@@ -70,7 +70,7 @@ def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=()
         add("familiar_start", "No supplied familiar term begins in the first five words. "
             "Would a known topic help the reader?", sentence=1)
 
-    masked = _mask(text, keep)
+    masked = mask_protected(text, keep)
     for number, group in enumerate(groups, 1):
         words = [m[0] for m in group]
         row = {"number": number, "words": len(words)}

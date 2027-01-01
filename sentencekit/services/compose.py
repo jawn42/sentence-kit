@@ -2,14 +2,14 @@
 
 import re
 
-from .syntax import SEPARABLE, particle_lemma
+from .syntax import OBJECT_PRONOUNS, SEPARABLE, particle_lemma
 
 _INTENTS = ("statement", "request", "instruction", "recommendation", "uncertainty", "invitation", "permission")
-_PRONOUNS = {"me", "you", "him", "her", "it", "us", "them"}
+IMPLICIT_ACTORS = {"instruction": "you", "request": "you", "permission": "I", "invitation": "we"}
 _JOINERS = {"reason": "because", "contrast": "but", "consequence": "so", "condition": "if"}
 
 
-def _fragment(name: str, value: str) -> str:
+def fragment(name: str, value: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{name} must be a string.")
     if any(not c.isprintable() and c not in "\u00a0\u202f" for c in value):
@@ -24,7 +24,7 @@ def _fragment(name: str, value: str) -> str:
     return value
 
 
-def _inline(text: str) -> str:
+def inline_case(text: str) -> str:
     """Handle sentence-initial pronouns and articles moved after an introduction."""
     text = re.sub(r"^i\b", "I", text)
     return re.sub(
@@ -38,7 +38,7 @@ def _predicate(verb: str, recipient: str, obj: str, complement: str) -> str:
         raise ValueError("Use recipient with an object and without a complement.")
     if re.match(r"^(to|for)\b", recipient, re.I):
         raise ValueError("Supply a bare recipient, or put the prepositional phrase in complement.")
-    if obj.lower() in _PRONOUNS:
+    if obj.lower() in OBJECT_PRONOUNS:
         if recipient:
             raise ValueError("For a pronoun object, put 'to …' or 'for …' in complement instead of recipient.")
         # Keep 'look at it' intact, but change 'fill out it' to 'fill it out'.
@@ -59,13 +59,13 @@ def compose(
     Omit the subject for requests and instructions. Supply bare clauses without
     their connectors. A condition can precede any one of the three final clauses.
     """
-    parts = {key: _fragment(key, value) for key, value in locals().items()}
+    parts = {key: fragment(key, value) for key, value in locals().items()}
     intent, verb, subject = parts["intent"], parts["verb"], parts["subject"]
     if intent not in _INTENTS:
         raise ValueError(f"Choose an intent from {', '.join(_INTENTS)}.")
     if not verb:
         raise ValueError("Supply a verb.")
-    implicit = intent in ("request", "instruction", "permission", "invitation")
+    implicit = intent in IMPLICIT_ACTORS
     if implicit and subject:
         raise ValueError(f"Omit subject for {intent}. The sentence pattern supplies the subject.")
     if not implicit and not subject:
@@ -80,7 +80,7 @@ def compose(
     # Avoid str.capitalize(), which would also lowercase names and acronyms.
     if re.match(r"[A-Z][a-z]+(?:['’-][a-z]+)*(?=\s|$)", verb):
         verb = verb[0].lower() + verb[1:]
-    subject = _inline(subject)
+    subject = inline_case(subject)
     prefix = {
         "statement": subject,
         "instruction": "",
@@ -109,7 +109,7 @@ def compose(
             raise ValueError("Use a bare action without to for purpose.")
         main += " to " + parts["purpose"]
     if parts["condition"]:
-        clause = _inline(parts["condition"])
+        clause = inline_case(parts["condition"])
         if re.match(r"(?:only if|unless|when|once|after|before)\b", clause, re.I):
             raise ValueError("Omit the connector from condition and set relation explicitly.")
         if condition_type == "only_if":
@@ -120,7 +120,7 @@ def compose(
             raise ValueError("Unsupported condition type.")
     for key, joiner in (("reason", " because "), ("contrast", ", but "), ("consequence", ", so ")):
         if parts[key]:
-            main += joiner + _inline(parts[key])
+            main += joiner + inline_case(parts[key])
     if parts["intro"]:
         if parts["condition"]:
             raise ValueError("Choose one introduction or condition.")

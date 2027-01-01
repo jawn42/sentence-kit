@@ -1,4 +1,4 @@
-# SentenceKit 1.5.0
+# SentenceKit 1.5.3
 
 SentenceKit builds and checks English sentences offline. It offers two FastMCP tools, `make_sentence` and `check_sentence`. Given the same input, options and version, they return the same result. No model or external API is required for the writing rules.
 
@@ -24,6 +24,8 @@ The same English rules apply to a casual note, a product update, a technical exp
 | `repair` | “Could you conduct a review of the draft?” becomes “Could you review the draft?” | Read `repairs` and use the rechecked `output`. |
 | `flag` | “We might possibly miss the train.” | Review the phrase in context. The output is null. |
 | `reject` | The plan asks for an explanation and supplies no reason. | Ask for the missing information or correct the input. The output is null. |
+
+**Upgrading from an earlier 1.5 release.** The tool names, descriptions and JSON schemas are unchanged. Python integrations can discover tools through `sentencekit.tools.SAFE_TOOLS` and validate inputs with `SAFE_TOOLS[name].validate(arguments)`. The MCP instructions now live in `sentencekit.server.INSTRUCTIONS`. Extract the ZIP into a fresh folder to avoid retaining obsolete files.
 
 **Upgrading from 1.4.** Refresh the schemas for the same two tools. You can now supply ordered clauses, verb aspect and shared actions. Style checks remain on by default. Generated text is withheld for unresolved findings. Read `output` to get the final wording. For `check_sentence`, `text` always contains the original input. Never use it as a fallback when output is null.
 
@@ -207,9 +209,9 @@ python3 -m unittest discover -s tests -v
 If you have the runnable SentenceKit ZIP, you can also use the following commands from its folder. Leave the archive compressed.
 
 ```sh
-python3 SentenceKit-v1.5.zip demo
-python3 SentenceKit-v1.5.zip check "Please fill the form I sent you this morning out."
-python3 SentenceKit-v1.5.zip make '{"intent":"request","verb":"send","recipient":"the editor","object":"the revised guide","deadline":"Friday"}'
+python3 SentenceKit-v1.5.3.zip demo
+python3 SentenceKit-v1.5.3.zip check "Please fill the form I sent you this morning out."
+python3 SentenceKit-v1.5.3.zip make '{"intent":"request","verb":"send","recipient":"the editor","object":"the revised guide","deadline":"Friday"}'
 ```
 
 ### Connect a local MCP client
@@ -232,13 +234,19 @@ py -3 -m venv .venv
 
 The last command prints a configuration with absolute paths. For clients that use `mcpServers`, merge the `sentencekit` entry into the existing list. For other local clients, use the printed `command` and `args` for a stdio server. Refresh the client and confirm it lists both tools. If the project moves, print the configuration again.
 
-To run directly from a compressed ZIP, install `"fastmcp>=3.4.18,<4" "mcp>=1.29,<2"` in place of `-r requirements.txt` and use `SentenceKit-v1.5.zip` in place of `.` in the config command.
+To serve the ZIP directly, run `python3 SentenceKit-v1.5.3.zip serve`. If the server dependencies are missing, the CLI prints the pip command for this version. Use the ZIP path in place of `.` in the config command.
 
 You can also launch the server with `fastmcp run server.py` from the extracted project with the environment active. Both that command and `python . serve` wait for an MCP client on standard input.
 
 **Test prompt** · Use check_sentence on “Every student must read a book.” Tell me which decision you need from me before editing.
 
-The server runs locally over standard input and output. Its handlers perform no network requests and save no drafts. Your chosen LLM client may send or retain the conversation. For sensitive text, use the standalone checker with `python3 SentenceKit-v1.5.zip check -` and pipe in the text. The package does not start a hosted service.
+The server runs locally over standard input and output. Its handlers perform no network requests and save no drafts. Your chosen LLM client may send or retain the conversation. For sensitive text, use the standalone checker with `python3 SentenceKit-v1.5.3.zip check -` and pipe in the text. The package does not start a hosted service.
+
+### Tool permissions
+
+Both tools process supplied text in memory. Neither tool saves files, calls external services, executes commands or asks for approval. A request for missing sentence details appears only in the returned JSON. An MCP host can still apply its own approval policy.
+
+SentenceKit publishes `readOnlyHint=true`, `destructiveHint=false`, `idempotentHint=true` and `openWorldHint=false` for both tools. The [MCP explanation of tool annotations](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/) describes how clients interpret these hints.
 
 ### For developers
 
@@ -248,14 +256,17 @@ See the [tool reference](docs/reference.md) for the rules, response fields and l
 
 | Location | Purpose |
 |---|---|
-| `sentencekit/server.py` | Create the server and start the stdio transport |
+| `sentencekit/server.py` | Define MCP instructions, create the server and start the stdio transport |
 | `sentencekit/core/mcp/` | Register the two tools and convert handler responses to MCP results |
-| `sentencekit/tools/` | Validate inputs and dispatch the two tool calls |
+| `sentencekit/tools/make_sentence.py` | Own the generation description, input schema and handler |
+| `sentencekit/tools/check_sentence.py` | Own the checking description, input schema and handler |
+| `sentencekit/tools/schema.py` | Share common fields and standard-library validation |
+| `sentencekit/tools/base.py` | Define how a read-only tool validates, runs and exports its description |
+| `sentencekit/tools/__init__.py` | Register the two tools once for MCP, Python and the CLI |
 | `sentencekit/services/` | Analyze, compose and compare sentences without any network calls |
-| `sentencekit/contracts.py` | Define the shared JSON schemas |
 | `sentencekit/examples/` | Run the bundled examples |
 | `tests/` | Check the offline engine, packaging and MCP clients |
 
-Run `make lint` and `make test` to check a change. Use `make test-offline` to exercise the standard library code alone. Run `make schema` after changing a contract. Run `make build` for an installable wheel. An installed package provides `sentencekit` for the CLI and `sentencekit-mcp` for the server.
+See [how to maintain a tool](docs/reference.md#how-to-maintain-a-tool) for schema and test commands. Update versions and server dependency bounds in `pyproject.toml`. Run `make metadata` with Python 3.11 or newer and `uv lock` to refresh the standalone ZIP metadata, pip requirements and lockfile. The application still runs on Python 3.10+. Run `make build` for an installable wheel. An installed package provides `sentencekit` for the CLI and `sentencekit-mcp` for the server.
 
 For a container, run `docker build -t sentencekit .` and start it with `docker run --rm -i sentencekit`. The client must keep standard input open. The process listens on no network port.

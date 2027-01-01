@@ -10,7 +10,7 @@ _PROTECTED = re.compile(
     r"^[ \t]*>[^\n]*|\b(?:https?://|www\.)\S+|(?<=\])\([^\n)]*\)", re.S | re.M | re.I)
 
 
-def _mask(text, keep):
+def mask_protected(text, keep):
     chars = list(text)
     patterns = [_PROTECTED]
     for term in filter(None, keep):
@@ -227,7 +227,7 @@ def style_hints(groups, *, keep=(), profile="everyday", preserve_voice=True, ter
     if not groups:
         return
     source = groups[0][0].string
-    text = _mask(source, keep)
+    text = mask_protected(source, keep)
     rows = [(n, words[0].start(), text[words[0].start():words[-1].end()])
             for n, words in enumerate(groups, 1)]
     patterns = _PATTERNS if preserve_voice else [*_PATTERNS, _PERSONAL]

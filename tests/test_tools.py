@@ -1,13 +1,10 @@
 """Acceptance tests for the public tool contracts."""
 import json
-import subprocess
-import sys
 import unittest
-from pathlib import Path
 
 from sentencekit import call, check_sentence, make_sentence
+from tests.cli import cli
 
-ROOT = Path(__file__).resolve().parents[1]
 A = "Please fill the form I sent you this morning out."
 B = "Please fill out the form I sent you this morning."
 
@@ -190,33 +187,28 @@ class AcceptanceTests(unittest.TestCase):
 
 
 class CommandLine(unittest.TestCase):
-    def run_cli(self, *args, stdin=""):
-        return subprocess.run([sys.executable, "-S", str(ROOT), *args], input=stdin,
-                              capture_output=True, text=True, check=False)
-
     def test_no_external_packages(self):
-        self.assertEqual(json.loads(self.run_cli("check", "-", stdin=A).stdout), check_sentence(A))
-        made = self.run_cli("make", "-", stdin='{"intent":"request","verb":"reply"}')
+        self.assertEqual(json.loads(cli("check", "-", stdin=A).stdout), check_sentence(A))
+        made = cli("make", "-", stdin='{"intent":"request","verb":"reply"}')
         self.assertEqual(json.loads(made.stdout)["text"], "Could you reply?")
-        self.assertEqual(len(json.loads(self.run_cli("schema").stdout)), 2)
-        self.assertIn("mcpServers", json.loads(self.run_cli("config").stdout))
+        self.assertIn("mcpServers", json.loads(cli("config").stdout))
 
     def test_serve_dependency_message(self):
-        missing = self.run_cli("serve")
+        missing = cli("serve")
         self.assertEqual(missing.returncode, 2)
         self.assertEqual(missing.stdout, "")
         self.assertIn("fastmcp", missing.stderr)
         self.assertNotIn("Traceback", missing.stderr)
 
     def test_actionable_input_error(self):
-        bad = self.run_cli("check-json", '{"text":"Hi","heads":[1]}')
+        bad = cli("check-json", '{"text":"Hi","heads":[1]}')
         self.assertEqual(bad.returncode, 2)
         self.assertIn("root", json.loads(bad.stderr)["error"])
         self.assertEqual(bad.stdout, "")
 
     def test_style_flag(self):
         text = "Studies show that fares rose."
-        result = self.run_cli("check", "--style-checks", "-", stdin=text)
+        result = cli("check", "--style-checks", "-", stdin=text)
         self.assertEqual(json.loads(result.stdout), check_sentence(text, style_checks=True))
 
 

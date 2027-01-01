@@ -2,14 +2,13 @@
 
 import re
 
-from .compose import _inline
+from .compose import IMPLICIT_ACTORS, inline_case
 from .enforcement import evaluate, reject
 from .inflection import is_supported_base
 from .planning import plan
-from .readability import tokenize
+from .readability import MAX_CHARACTERS, MAX_SENTENCES, tokenize, word_limit
 from .references import object_pronoun
 
-_ACTORS = {"instruction": "you", "request": "you", "permission": "I", "invitation": "we"}
 _HOW = set("""show explain teach describe demonstrate tell learn know understand see check remember
               decide discuss examine ask document compare discover find verify""".split())
 _BOUNDARY = re.compile(
@@ -56,7 +55,7 @@ def _embedded(fields, path):
         text = _sentence({"intent": "statement", **child}, key)
         subject = child["subject"].strip()
         # Restore the supplied subject's case (e.g. a plural common noun or acronym).
-        body = _inline(subject) + text[len(subject):]
+        body = inline_case(subject) + text[len(subject):]
         # An abbreviation can already supply the final period.
         if not re.search(r"\b(?:[a-z]\.){2,}$", body, re.I):
             body = body.removesuffix(".")
@@ -73,7 +72,7 @@ def _join(items):
 def _group(fields, path, limit):
     actions = fields.pop("actions")
     layout = fields.pop("layout", "auto")
-    if fields.keys() - _GROUP_OPTIONS or fields["intent"] not in {*_ACTORS, "statement", "uncertainty", "recommendation"}:
+    if fields.keys() - _GROUP_OPTIONS or fields["intent"] not in {*IMPLICIT_ACTORS, "statement", "uncertainty", "recommendation"}:
         raise PlanError(path, "Use actions in place of verb and object. Only shared modifiers belong outside actions.")
     if fields["intent"] in {"statement", "uncertainty"} and not fields.keys() & {"modal", "tense"}:
         raise PlanError(path, "Give the actions a common tense or modal.")
@@ -135,13 +134,13 @@ def _reference(fields, path, position, objects, previous, mentions):
 def passage(clauses, options):
     """Return the checked passage, or withhold it as a whole on any problem."""
     rows, trace, objects, mentions = [], [], {}, []
-    limit = options.get("max_words", 20 if options.get("profile") == "procedure" else 25)
+    limit = word_limit(options.get("profile"), options.get("max_words"))
     try:
         for i, clause in enumerate(clauses):
             path = f"clauses[{i}]"
             fields = dict(clause)
             item = {"clause": i + 1, "intent": fields["intent"]}
-            actor = _ACTORS.get(fields["intent"], fields.get("subject"))
+            actor = IMPLICIT_ACTORS.get(fields["intent"], fields.get("subject"))
             if actor:
                 item["actor"] = actor
             if "object_ref" in fields:
@@ -170,8 +169,8 @@ def passage(clauses, options):
     except PlanError as exc:
         return reject(exc.missing, [str(exc)])
     text = " ".join(rows)
-    if len(rows) > 50 or len(text) > 5000:
-        return reject([], ["Keep the passage within 50 sentences and 5,000 characters."])
+    if len(rows) > MAX_SENTENCES or len(text) > MAX_CHARACTERS:
+        return reject([], [f"Keep the passage within {MAX_SENTENCES} sentences and {MAX_CHARACTERS:,} characters."])
     report = evaluate(text, generating=True, expected_sentences=len(rows), **options)
     report["plan"] = trace
     return report

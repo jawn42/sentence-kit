@@ -70,7 +70,7 @@ _PARTICIPLE = {
 }
 _DOUBLE_ING = _DOUBLE | set("begin cut dig forget get hit let put reset run set shut sit spin swim win".split())
 _STATIVE = {"belong", "know", "own", "prefer", "seem", "understand"}
-_BASES = _REGULAR | _DOUBLE | frozenset(_PAST) | {"be"}
+BASE_VERBS = _REGULAR | _DOUBLE | frozenset(_PAST) | {"be"}
 _PHRASES = SEPARABLE | {
     "agree on", "agree to", "agree with", "apply for", "ask for", "build on",
     "check on", "check with", "comply with", "depend on", "follow up", "follow up on", "follow up with",
@@ -82,11 +82,11 @@ _PHRASES = SEPARABLE | {
     "learn from", "listen to", "look after", "participate in", "sit down", "stand up",
     "struggle with", "think about", "train for", "worry about",
 }
-_MODALS = ("must", "can", "may", "will", "should", "could", "might", "would")
-_ASPECTS = ("simple", "progressive", "perfect", "perfect_progressive")
+MODALS = ("must", "can", "may", "will", "should", "could", "might", "would")
+ASPECTS = ("simple", "progressive", "perfect", "perfect_progressive")
 
 
-def _form(base, past):
+def verb_form(base, past):
     if past:
         if base in _PAST:
             return _PAST[base]
@@ -101,6 +101,11 @@ def _form(base, past):
     if base.endswith("y") and base[-2] not in "aeiou":
         return base[:-1] + ("ied" if past else "ies")
     return base + ("ed" if past else "s")
+
+
+def past_participle(base: str) -> str:
+    """Return the past participle of a supported base verb."""
+    return _PARTICIPLE[base] if base in _PARTICIPLE else verb_form(base, True)
 
 
 def _ing(base):
@@ -118,7 +123,7 @@ def is_supported_base(verb):
     if not isinstance(verb, str):
         return False
     phrase = verb.strip(" ").lower()
-    return phrase in _BASES or phrase in _PHRASES
+    return phrase in BASE_VERBS or phrase in _PHRASES
 
 
 def _agreement(subject, number):
@@ -150,7 +155,7 @@ def _predicate(base, tail, aspect):
     if aspect == "simple":
         return base, tail
     if aspect == "perfect":
-        participle = _PARTICIPLE[base] if base in _PARTICIPLE else _form(base, True)
+        participle = past_participle(base)
         return "have", (participle + " " + tail).rstrip()
     if base in _STATIVE:
         raise ValueError("This verb has no supported progressive sense. Check the verb and aspect.")
@@ -165,7 +170,7 @@ def _finite(head, past, agreement):
         if past:
             return "were" if agreement == "plural" else "was"
         return {"first": "am", "singular": "is", "plural": "are"}[agreement]
-    return _form(head, past) if past or agreement == "singular" else head
+    return verb_form(head, past) if past or agreement == "singular" else head
 
 
 def realize(*, intent: str, verb: str, subject: str = "", tense: str | None = None,
@@ -187,10 +192,10 @@ def realize(*, intent: str, verb: str, subject: str = "", tense: str | None = No
         raise ValueError("Use singular or plural for number.")
     if tense not in (None, "present", "past"):
         raise ValueError("Use present or past for tense.")
-    if aspect not in _ASPECTS:
-        raise ValueError("Unsupported aspect. Choose from " + ", ".join(_ASPECTS) + ".")
-    if modal is not None and modal not in _MODALS:
-        raise ValueError("Unsupported modal. Choose from " + ", ".join(_MODALS) + ".")
+    if aspect not in ASPECTS:
+        raise ValueError("Unsupported aspect. Choose from " + ", ".join(ASPECTS) + ".")
+    if modal is not None and modal not in MODALS:
+        raise ValueError("Unsupported modal. Choose from " + ", ".join(MODALS) + ".")
     if not isinstance(subject, str) or not isinstance(verb, str):
         raise ValueError("Use text for the subject and base verb.")
     if not is_supported_base(verb):
@@ -232,11 +237,11 @@ def realize(*, intent: str, verb: str, subject: str = "", tense: str | None = No
 
 
 # A spelling shared with a finite verb ("run", "read") is inconclusive.
-_THIRDS = frozenset(_form(v, False) for v in _BASES - {"be"}) | {"is"}
-_NONFINITE = ((frozenset(_ing(v) for v in _BASES) | frozenset(_PARTICIPLE.values()))
-              - _BASES - frozenset(_PAST.values()))
-_INFLECTED = (_THIRDS | frozenset(_form(v, True) for v in _BASES - {"be"}) |
-              _NONFINITE | {"am", "are", "was", "were"}) - _BASES
+_THIRDS = frozenset(verb_form(v, False) for v in BASE_VERBS - {"be"}) | {"is"}
+_NONFINITE = ((frozenset(_ing(v) for v in BASE_VERBS) | frozenset(_PARTICIPLE.values()))
+              - BASE_VERBS - frozenset(_PAST.values()))
+_INFLECTED = (_THIRDS | frozenset(verb_form(v, True) for v in BASE_VERBS - {"be"}) |
+              _NONFINITE | {"am", "are", "was", "were"}) - BASE_VERBS
 
 
 def check_base(verb):
@@ -244,7 +249,7 @@ def check_base(verb):
     if not isinstance(verb, str) or not verb.strip():
         raise ValueError("Supply a base verb.")
     head = verb.casefold().split()[0]
-    if head in _INFLECTED or head in _MODALS:
+    if head in _INFLECTED or head in MODALS:
         raise ValueError("Use a base verb for this sentence pattern.")
     if head in {"login", "logout", "signin", "signup", "setup"}:
         raise ValueError("Separate the verb from its particle, as in 'log in' or 'set up'.")
@@ -272,4 +277,4 @@ def agreement_conflict(subject, form):
     if form in _THIRDS:
         return not third
     # "She cut the ribbon" and "She read the note" can both be past.
-    return third and form in _BASES and form not in _PAST.values() and form != "be"
+    return third and form in BASE_VERBS and form not in _PAST.values() and form != "be"

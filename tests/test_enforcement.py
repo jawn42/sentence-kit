@@ -1,16 +1,16 @@
-"""Public v1.4 release decisions. Keep all examples fictional and reusable."""
+"""Public release decisions. Keep all examples fictional and reusable."""
 
 import itertools
 import unittest
 
 from sentencekit import check_sentence as check
 from sentencekit import make_sentence as make
-from sentencekit.contracts import TOOLS
+from sentencekit.tools import SAFE_TOOLS
 
 
 class PlanTests(unittest.TestCase):
     def test_two_tools(self):
-        self.assertEqual(set(TOOLS), {"check_sentence", "make_sentence"})
+        self.assertEqual(set(SAFE_TOOLS), {"check_sentence", "make_sentence"})
 
     def test_questions_are_linguistic(self):
         for args, fields in [

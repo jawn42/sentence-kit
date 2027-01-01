@@ -5,9 +5,13 @@ from importlib.resources import files
 from sentencekit import call
 
 
+def load_examples() -> list[dict]:
+    """Read the ordered examples from source, an installed package or a ZIP."""
+    return json.loads(files("sentencekit.examples").joinpath("calls.json").read_text(encoding="utf-8"))
+
+
 def main():
-    examples = json.loads(files("sentencekit.examples").joinpath("calls.json").read_text(encoding="utf-8"))
-    for index, example in enumerate(examples, 1):
+    for index, example in enumerate(load_examples(), 1):
         result = call(**example)
         print(f"{index}. {example['name']}  [{result['status']}]  {result.get('draft') or result['text'] or 'Output withheld'}")
         if result["status"] == "repair":

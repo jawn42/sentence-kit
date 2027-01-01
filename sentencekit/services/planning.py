@@ -2,9 +2,10 @@
 
 import re
 
-from .compose import _fragment, _inline, compose
+from .compose import IMPLICIT_ACTORS, compose, fragment, inline_case
 from .inflection import agreement_conflict, check_base, needs_number, realize
 from .roles import role_number
+from .syntax import OBJECT_PRONOUNS
 
 _CONDITIONS = ("if", "unless", "only_if", "when", "once", "after", "before")
 _RELATIONS = {"because": "reason", "but": "contrast", "so": "consequence",
@@ -34,7 +35,6 @@ _FOR = set("buy make get find".split())
 _INDIRECT = _TO | _FOR | set("""gave gives sent sends showed shows offered offers told tells lent lends taught teaches
     reads wrote writes brought brings handed hands mailed mails passed passes sold sells forwarded forwards
     bought buys made makes got gets found finds""".split())
-_PRONOUNS = {"me", "you", "him", "her", "it", "us", "them"}
 _CONTRACTIONS = {
     "cannot": "can't", "will not": "won't", "would not": "wouldn't", "must not": "mustn't",
     "should not": "shouldn't", "could not": "couldn't", "do not": "don't", "does not": "doesn't",
@@ -49,7 +49,7 @@ def _missing(intent, slots):
     if intent == "explanation":
         return [k for k in ("statement", "reason") if k not in slots]
     required = []
-    if intent not in {"request", "instruction", "invitation", "permission"}:
+    if intent not in IMPLICIT_ACTORS:
         required.append("subject")
     required.append("verb")
     if intent == "purpose":
@@ -73,13 +73,13 @@ def _missing(intent, slots):
 def _explain(parts):
     if set(parts) - {"statement", "reason", "relation"} or parts.get("relation", "because") != "because":
         raise ValueError("An explanation takes a statement and reason joined by because.")
-    point = _fragment("statement", parts["statement"])
-    reason = _fragment("reason", parts["reason"])
+    point = fragment("statement", parts["statement"])
+    reason = fragment("reason", parts["reason"])
     if re.search(r"\bbecause$", point, re.I):
         raise ValueError("Omit the connector from statement.")
     if not re.match(r"[a-z][A-Z]", point):
         point = point[0].upper() + point[1:]
-    sentence = point + " because " + _inline(reason)
+    sentence = point + " because " + inline_case(reason)
     return sentence if sentence.endswith(".") else sentence + "."
 
 
@@ -143,7 +143,7 @@ def _render(intent, parts):
     if number and "number" in features and features["number"] != number:
         raise ValueError("The supplied number conflicts with the subject.")
     if not features:
-        if intent in {"request", "recommendation", "instruction", "invitation", "permission"}:
+        if intent in IMPLICIT_ACTORS or intent == "recommendation":
             if intent != "instruction" and re.match(r"do(?: not|n['’]t)\b", verb):
                 raise ValueError("Supply the base verb with negative=true.")
             bare = re.sub(r"^(?:not|do not|don['’]t|please) ", "", verb)
@@ -160,10 +160,10 @@ def _render(intent, parts):
     if "recipient" in parts:
         if verb not in _INDIRECT:
             raise ValueError("This verb has no supported recipient pattern. Specify the preposition explicitly.")
-        if ("complement" not in parts and parts["object"].strip().casefold() in _PRONOUNS
+        if ("complement" not in parts and parts["object"].strip().casefold() in OBJECT_PRONOUNS
                 and verb in _TO | _FOR):
             prep = "to" if verb in _TO else "for"
-            recipient = _fragment("recipient", parts.pop("recipient"))
+            recipient = fragment("recipient", parts.pop("recipient"))
             if re.match(r"^(to|for)\b", recipient, re.I):
                 raise ValueError("Supply a bare recipient.")
             parts["complement"] = f"{prep} {recipient}"
