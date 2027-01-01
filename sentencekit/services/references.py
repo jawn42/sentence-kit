@@ -1,7 +1,10 @@
 """Conservative, one-sentence lookback for a named item and its pronoun."""
 import re
 
+from .frames import RECIPIENT_PREP
+from .inflection import inflected_base
 from .readability import tokenize
+from .roles import role_number
 
 _REFERENCE = re.compile(
     r"^(?P<subject>this|that|it|they|these|those)\s+(?:is|are|was|were|will|can|must|should|"
@@ -14,14 +17,15 @@ _EXPLETIVE = re.compile(
 # Recognize an introduced object ("I attached a ...") or a topic with a
 # simple status ("The ... is ready"). Do not guess from the last noun alone.
 _INTRO = re.compile(
-    r"^(?:(?:i|we|you|they|he|she)(?:['’]ve| have| had)? (?:also |just |already )?"
+    r"^(?:(?:i|we|you|they|he|she)(?:['’]ve| have| has| had)? (?:also |just |already )?"
     r"(?:made|created|attached|sent|shared|prepared|reviewed|updated|recorded|uploaded|"
-    r"received|wrote|included|provided|added|found|posted|drafted|published|built|opened|"
+    r"received|wrote|written|included|provided|added|found|posted|drafted|published|built|opened|"
     r"downloaded|saved|saw|finished|checked)|"
     r"(?:can|could|may) (?:i|we) (?:send|show|forward|pass|hand|give|lend) you|"
     r"here (?:is|are)|there (?:is|are)|(?:please )?(?:open|select|download|find|read|review|check)) ")
 _STATUS = re.compile(r" (?:is|are|was|were) (?:now |already )?"
-                     r"(?:ready|available|attached|complete|missing|open|closed|updated|submitted|approved)$")
+                     r"(?:ready|available|attached|complete|missing|open|closed|updated|submitted|approved|"
+                     r"dry|wet|clean|dirty|damaged|broken|empty|full|locked|unlocked)$")
 _DETERMINER = set("a an the this that these those my our their your one".split())
 _CONNECTORS = set("and or nor but while as which who whose with if because than before after when "
                   "along except since through although".split())
@@ -35,7 +39,9 @@ _ITEMS = set("""account attachment article assignment audit budget calendar chan
     receipt record recording report request response schedule screenshot script sheet slide spreadsheet
     summary survey table task template test ticket tool update version video walkthrough window workbook
     workflow worksheet bag book box bowl camera card chair compass envelope key manual menu notebook
-    pencil photo plate remote sample suitcase tablet ticket tool umbrella window""".split())
+    pencil plate remote sample suitcase tablet umbrella catalog catalogue poem story essay chapter
+    contract proof lease stamp parcel apron blanket cloth coat dress glove jacket napkin
+    pillow shirt sock sweater towel uniform basket cup dish drawer lamp shelf tray""".split())
 
 
 def _topic(words):
@@ -90,11 +96,73 @@ def object_pronoun(previous, noun):
     return None
 
 
-def check_reference(words, previous):
+_OBJECT = re.compile(r"\b(?P<head>[a-z]+)\s+(?P<ref>it|them|this|that|these|those|him|her)(?=\s|$|,)", re.I)
+_FOLLOW = re.compile(r"(?:$|,|\s+(?:to|for|by|on|at|in|within|before|after|if|and|but|so|because|"
+                     r"up|out|off|down|back|over|with|from|about|into|until|again|now|today|tomorrow)\b)", re.I)
+_PEOPLE = set("students teachers children guests visitors parents participants players readers passengers".split())
+_CLAUSE_OPENERS = set("if when once unless after before until because whether as since that while though".split())
+
+
+def _plural_audience(previous):
+    if not previous:
+        return None
+    text = previous[0].string[previous[0].start():previous[-1].end()]
+    match = re.fullmatch(r"(the ([a-z]+)) (?:are|were) ([a-z]+)(?: (?:a|an|the) ([a-z]+))?", text, re.I)
+    if not match or (role_number(match[1]) != "plural" and match[2].lower() not in _PEOPLE):
+        return None
+    predicate = match[3].lower()
+    if not match[4] and predicate in {"ready", "available", "here", "waiting", "present"}:
+        return match[1]
+    if (match[4] and not match[4].lower().endswith("s") and predicate.endswith("ing")
+            and inflected_base(predicate)):
+        return match[1]
+
+
+def _generated_object(surface, start, previous):
+    """Check object pronouns even with a particle, recipient or deadline after them."""
+    # Only examine the main predicate. A following embedded clause can refer
+    # back to a noun introduced within this very sentence.
+    main = re.split(r"\s+because\s+|,\s+(?:but|so)\s+|\s+how\s+", surface, maxsplit=1, flags=re.I)[0]
+    link = None
+    for match in _OBJECT.finditer(main):
+        head, ref = (w.lower() for w in match.groups())
+        verb = inflected_base(head) or head
+        if head in _CLAUSE_OPENERS:
+            continue
+        tail = surface[match.end():]
+        # For an unfamiliar verb, a bare final object is still observable.
+        # Exclude an embedded subject ("I hope it works") and determiners.
+        indirect = (verb in RECIPIENT_PREP and bool(tail) and not _FOLLOW.match(tail)
+                    and (ref in {"him", "them"} or ref == "her" and
+                         re.match(r"\s+(?:a|an|the|my|your|our|this|that|these|those)\b", tail, re.I)))
+        if not indirect and not _FOLLOW.match(tail):
+            continue  # "this invoice", "her draft", "know that we can"
+        recipient = head in {"to", "for"} or indirect
+        noun = None
+        if ref == "them" and recipient:
+            noun = _plural_audience(previous)
+        elif ref in {"it", "them"} and not recipient:
+            topic = _topic(previous)
+            if topic and topic[1] == (ref == "them"):
+                noun = topic[0]
+        if not noun:
+            role = "recipient" if recipient else "person or item"
+            return {"rule": "reference", "kind": "review",
+                    "suggestion": f"Which {role} does “{ref}” refer to? Name it or supply clear preceding context.",
+                    "span": [start + n for n in match.span("ref")]}, None
+        link = {"pronoun": match["ref"], "likely_antecedent": noun}
+    return None, link
+
+
+def check_reference(words, previous, *, generated=None):
     """Return (review hint, likely link). At most one is present."""
     start, end = words[0].start(), words[-1].end()
     text = words[0].string[start:end]
     match = _REFERENCE.search(text)
+    if generated is not None:
+        hint, link = _generated_object(generated, start, previous)
+        if hint or (link and not (match and match["subject"])):
+            return hint, link
     if not match or _EXPLETIVE.search(text):
         return None, None
     pronoun = match["subject"] or match["object"]

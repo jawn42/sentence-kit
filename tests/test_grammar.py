@@ -1,11 +1,10 @@
 import unittest
 
-from sentencekit.services.grammar import indirect_hints
-from sentencekit.services.readability import tokenize
+from sentencekit import check_sentence
 
 
 def hints(text):
-    return [hint for words in tokenize(text) for hint in indirect_hints(words)]
+    return [item for item in check_sentence(text)["findings"] if item["rule"] == "indirect_question"]
 
 
 class IndirectQuestions(unittest.TestCase):

@@ -1,11 +1,10 @@
 import unittest
 
-from sentencekit.services.readability import tokenize
-from sentencekit.services.requests import response_hints
+from sentencekit import check_sentence
 
 
 def hints(text):
-    return [hint for group in tokenize(text) for hint in response_hints(group)]
+    return [item for item in check_sentence(text)["findings"] if item["rule"] == "response"]
 
 
 class ResponseTests(unittest.TestCase):

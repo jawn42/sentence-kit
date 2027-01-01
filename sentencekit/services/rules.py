@@ -3,7 +3,6 @@
 import re
 
 from .readability import tokenize
-from .style import mask_protected
 
 # Wording suggestions are deliberately short and local. A reviewer chooses the
 # tense and decides whether a phrase has a special meaning in context.
@@ -50,10 +49,9 @@ def _hint(rule, suggestion, start, end, kind="review"):
     return {"rule": rule, "kind": kind, "suggestion": suggestion, "span": [start, end]}
 
 
-def local_hints(words, profile, *, keep=()):
-    """Return hints on one sentence. All positions refer to the full input."""
+def local_hints(words, profile, text):
+    """Inspect one masked sentence. All positions refer to the full input."""
     start, end = words[0].start(), words[-1].end()
-    text = mask_protected(words[0].string, keep)[start:end]
 
     def mark(code, message, match):
         return _hint(code, message, start + match.start(), start + match.end())
@@ -87,14 +85,17 @@ def local_hints(words, profile, *, keep=()):
             yield mark("command", "For a step, consider starting with the action verb. Keep mandatory policy language intact.", m)
 
 
-def term_in(term, words, first=None):
-    """Compare word sequences ignoring punctuation and case."""
+def term_in(term, groups, first=None):
+    """Find a word sequence within any one sentence, ignoring punctuation and case."""
     needle = [w[0].casefold() for group in tokenize(term) for w in group]
     if not needle:
         raise ValueError("A context phrase needs at least one word.")
-    haystack = [w[0].casefold() for w in words]
-    stop = len(haystack) if first is None else min(first, len(haystack))
-    return any(haystack[i:i+len(needle)] == needle for i in range(stop))
+    for words in groups:
+        haystack = [w[0].casefold() for w in words]
+        stop = len(haystack) if first is None else min(first, len(haystack))
+        if any(haystack[i:i+len(needle)] == needle for i in range(stop)):
+            return True
+    return False
 
 
 def flow_hint(previous, current):

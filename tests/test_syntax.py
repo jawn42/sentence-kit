@@ -1,6 +1,7 @@
 import unittest
 
-from sentencekit.services.syntax import SEPARABLE, analyze, particle_lemma
+from sentencekit.services.inflection import SEPARABLE
+from sentencekit.services.syntax import analyze, particle_lemma
 
 
 def links(example, **options):

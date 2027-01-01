@@ -7,8 +7,6 @@ from .schema import COMMON, PLAN_CHECKS, inputs, string
 
 CHECK = {
     "text": string("One English sentence or a short passage. Line breaks separate steps.", MAX_CHARACTERS),
-    "previous_text": string("Optional preceding text. The last sentence gives pronoun and handoff context for "
-                            "the first sentence. Excluded from counts and checks.", MAX_CHARACTERS),
     **COMMON,
     **PLAN_CHECKS,
     "heads": dict(type="array", items=dict(type="integer", minimum=0), minItems=1, maxItems=1000,

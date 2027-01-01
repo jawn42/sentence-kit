@@ -2,7 +2,9 @@
 
 import re
 
-from .syntax import OBJECT_PRONOUNS, SEPARABLE, particle_lemma
+from .deadlines import deadline_phrase
+from .inflection import SEPARABLE
+from .syntax import OBJECT_PRONOUNS, particle_lemma
 
 _INTENTS = ("statement", "request", "instruction", "recommendation", "uncertainty", "invitation", "permission")
 IMPLICIT_ACTORS = {"instruction": "you", "request": "you", "permission": "I", "invitation": "we"}
@@ -93,17 +95,7 @@ def compose(
     predicate = _predicate(verb, parts["recipient"], parts["object"], parts["complement"])
     main = f"{prefix} {predicate}".strip()
     if parts["deadline"]:
-        when = parts["deadline"]
-        prep = re.match(r"(by|before|on|at|within|no later than)\b", when, re.I)
-        if not prep:
-            if re.match(r"(after|until|in|from|during|since|not|no|to|past|around|as|for|between)\b", when, re.I):
-                raise ValueError("Specify an unambiguous deadline using by, before, on, at or within.")
-            when = "by " + when
-        elif prep.end() == len(when):
-            raise ValueError("Supply a date or time in deadline.")
-        else:
-            when = prep[0].lower() + when[prep.end():]
-        main += " " + when
+        main += " " + deadline_phrase(parts["deadline"])
     if parts["purpose"]:
         if re.match(r"^to\b", parts["purpose"], re.I):
             raise ValueError("Use a bare action without to for purpose.")

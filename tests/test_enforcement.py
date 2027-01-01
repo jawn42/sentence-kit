@@ -50,11 +50,13 @@ class PlanTests(unittest.TestCase):
              "Unless the light turns green, wait."),
             (dict(intent="instruction", verb="lock", object="the door", relation="when", condition="you leave"),
              "When you leave, lock the door."),
-            (dict(intent="request", verb="send", object="it", recipient="the editor", deadline="noon"),
+            (dict(intent="request", verb="send", object="it", recipient="the editor", deadline="noon",
+                  previous_text="The article is ready."),
              "Could you send it to the editor by noon?"),
             (dict(intent="statement", subject="we", verb="sign", tense="past", negative=True, contract=True,
                   object="the lease"), "We didn't sign the lease."),
-            (dict(intent="instruction", verb="fill out", object="it", negative=True, contract=True),
+            (dict(intent="instruction", verb="fill out", object="it", negative=True, contract=True,
+                  previous_text="I attached the form."),
              "Don't fill it out."),
             (dict(intent="uncertainty", subject="I", verb="leave", modal="will", negative=True),
              "I think I will not leave."),
@@ -113,6 +115,8 @@ class PlanTests(unittest.TestCase):
             ("present", "past"), (True, False)
         ):
             args = dict(intent="statement", subject=subject, verb=verb, object=item, tense=tense, negative=negative)
+            if item == "it":
+                args["previous_text"] = "I attached the form."
             if subject.startswith("the"):
                 args["number"] = "plural" if subject.endswith("s") else "singular"
             first = make(**args)

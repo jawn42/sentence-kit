@@ -15,6 +15,8 @@ def phrases(description):
 
 
 COMMON = {
+    "previous_text": string("Optional preceding text. The last sentence gives pronoun and handoff context for "
+                            "the first sentence. Excluded from counts and checks.", MAX_CHARACTERS),
     "profile": string(f"Everyday flags over {WORD_LIMITS['everyday']} words. "
                       f"Procedure flags over {WORD_LIMITS['procedure']} and checks step structure.",
                       enum=list(WORD_LIMITS), default="everyday"),

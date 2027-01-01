@@ -4,7 +4,6 @@ import re
 
 from .analysis import analyze_text
 from .revision import changes
-from .style import mask_protected
 
 # Ambiguity, actor changes and tone never have automatic fixes. Avoid replacing
 # an embedded noun ("the review") or a named deliverable. Match exact forms.
@@ -91,12 +90,11 @@ def _edit(text, masked, item):
     return {"rule": item["rule"], "span": [start, end], "before": phrase, "after": replacement}
 
 
-def _repair(report, options):
+def _repair(report, masked, options):
     # Token indices supplied by a parser belong to the original sentence.
     if "heads" in options or report.get("omitted_findings"):
         return
     text = report["text"]
-    masked = mask_protected(text, options.get("keep", ()))
     edits = []
     for item in report["findings"]:
         edit = _edit(text, masked, item)
@@ -115,7 +113,7 @@ def _repair(report, options):
         right = start
     if changes(text, proposal):
         return
-    checked = analyze_text(proposal, **options)
+    checked, _ = analyze_text(proposal, **options)
     if checked["findings"] or len(checked["sentences"]) != len(report["sentences"]):
         return
     report.update(status="repair", output=proposal, repairs=edits, output_metrics=checked["metrics"])
@@ -124,17 +122,23 @@ def _repair(report, options):
 def evaluate(text, *, generating=False, expected_sentences=1, **options):
     """Check once, then recheck a bounded set of edits. Never publish a partial fix."""
     options.setdefault("style_checks", True)
-    report = analyze_text(text, **options)
+    # Carry generation constraints into the independent check of any repaired text.
+    options["generating"] = generating
+    report, masked = analyze_text(text, **options)
     if generating and len(report["sentences"]) != expected_sentences:
         return reject([], ["Check the boundaries between the supplied sentences."])
     if report.get("missing_required"):
         report.update(status="reject", output=None)
     elif report["findings"]:
         report.update(status="flag", output=None)
-        _repair(report, options)
+        _repair(report, masked, options)
     else:
         report.update(status="pass", output=text)
     if generating:
+        if report["status"] == "flag":
+            questions = dict.fromkeys(f["suggestion"] for f in report["findings"] if "?" in f["suggestion"])
+            if questions:
+                report["questions"] = list(questions)
         if report["status"] == "repair":
             report["draft"] = text  # The evidence offsets belong to this pre-repair version.
         # Legacy consumers may read text. Only return cleared content through that key.

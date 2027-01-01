@@ -1,31 +1,9 @@
 """Local English patterns and, separately, distances for a supplied dependency tree."""
 
-# Only verbs with a separable sense. This small lexicon also serves the composer.
-_PHRASALS = {
-    "fill fills filled filling": "in out",
-    "turn turns turned turning": "in on off",
-    "carry carries carried carrying": "out",
-    "hand hands handed handing": "in out over",
-    "send sends sent sending": "back out",
-    "set sets setting": "up",
-    "pick picks picked picking": "up",
-    "put puts putting": "off",
-    "take takes took taken taking": "down",
-    "point points pointed pointing": "out",
-    "write writes wrote written writing": "down",
-    "look looks looked looking": "up",
-    "call calls called calling": "off",
-    "bring brings brought bringing": "up",
-    "check checks checked checking": "in off out",
-    "switch switches switched switching": "on off",
-    "drop drops dropped dropping": "off",
-    "shut shuts shutting": "down off",
-    "cross crosses crossed crossing": "out",
-    "print prints printed printing": "out",
-}
-_FORMS = {form: (verbs.split()[0], particles.split())
-          for verbs, particles in _PHRASALS.items() for form in verbs.split()}
-SEPARABLE = frozenset(f"{base} {p}" for base, parts in _FORMS.values() for p in parts)
+from .inflection import PARTICLES, verb_forms
+
+_FORMS = {form: (base, particles) for base, particles in PARTICLES.items()
+          for form in verb_forms(base, participle=True, progressive=True)}
 
 _DETERMINERS = set("a an the our my your its their his her this that these those each every".split())
 OBJECT_PRONOUNS = frozenset("it them me us him her you".split())

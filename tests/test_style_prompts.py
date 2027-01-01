@@ -4,17 +4,16 @@ import unittest
 
 from sentencekit import check_sentence
 from sentencekit.services.readability import tokenize
-from sentencekit.services.rules import local_hints
 from sentencekit.services.style import mask_protected, style_hints
 
 
-def style(text, **options):
-    return list(style_hints(tokenize(text), **options))
+def style(text, *, keep=(), **options):
+    return list(style_hints(tokenize(text), mask_protected(text, keep), **options))
 
 
 def actions(text):
-    return [text[slice(*item["span"])] for group in tokenize(text)
-            for item in local_hints(group, "procedure") if item["rule"] == "multiple_actions"]
+    return [item["quote"] for item in check_sentence(text, profile="procedure")["findings"]
+            if item["rule"] == "multiple_actions"]
 
 
 class ReviewPrompts(unittest.TestCase):
@@ -110,8 +109,8 @@ class ReviewPrompts(unittest.TestCase):
         result = check_sentence(text, style_checks=True, keep=keep)
         self.assertEqual([i["quote"] for i in result["findings"]], ["could potentially"])
         self.assertEqual(result["findings"][0]["span"][0], text.rindex("could potentially"))
-        self.assertEqual(list(local_hints(tokenize("In order to win.")[0], "everyday",
-                                          keep=["In order to"])), [])
+        protected = check_sentence("In order to win.", keep=["In order to"])
+        self.assertEqual(protected["findings"], [])
 
 
 class CoordinatedNouns(unittest.TestCase):
