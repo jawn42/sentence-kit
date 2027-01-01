@@ -1,19 +1,17 @@
 """Conservative, one-sentence lookback for a named item and its pronoun."""
 import re
 
+from .antecedents import EXPLETIVE, paired_reference
 from .frames import RECIPIENT_PREP
 from .inflection import inflected_base
 from .readability import tokenize
-from .roles import role_number
+from .roles import PEOPLE, role_number
 
 _REFERENCE = re.compile(
     r"^(?P<subject>this|that|it|they|these|those)\s+(?:is|are|was|were|will|can|must|should|"
     r"needs?|means?|blocks?|requires?|seems?|looks?)\b|"
     r"\b(?:send|review|submit|approve|update|check|share|fix|change|finish|do)\s+(?P<object>it|this|that|them)$",
     re.I)
-_EXPLETIVE = re.compile(
-    r"^it (?:is|was|seems) (?:\w+ )?(?:to|that|raining|snowing|late|early)\b", re.I)
-
 # Recognize an introduced object ("I attached a ...") or a topic with a
 # simple status ("The ... is ready"). Do not guess from the last noun alone.
 _INTRO = re.compile(
@@ -99,7 +97,6 @@ def object_pronoun(previous, noun):
 _OBJECT = re.compile(r"\b(?P<head>[a-z]+)\s+(?P<ref>it|them|this|that|these|those|him|her)(?=\s|$|,)", re.I)
 _FOLLOW = re.compile(r"(?:$|,|\s+(?:to|for|by|on|at|in|within|before|after|if|and|but|so|because|"
                      r"up|out|off|down|back|over|with|from|about|into|until|again|now|today|tomorrow)\b)", re.I)
-_PEOPLE = set("students teachers children guests visitors parents participants players readers passengers".split())
 _CLAUSE_OPENERS = set("if when once unless after before until because whether as since that while though".split())
 
 
@@ -108,7 +105,7 @@ def _plural_audience(previous):
         return None
     text = previous[0].string[previous[0].start():previous[-1].end()]
     match = re.fullmatch(r"(the ([a-z]+)) (?:are|were) ([a-z]+)(?: (?:a|an|the) ([a-z]+))?", text, re.I)
-    if not match or (role_number(match[1]) != "plural" and match[2].lower() not in _PEOPLE):
+    if not match or (role_number(match[1]) != "plural" and match[2].lower() not in PEOPLE):
         return None
     predicate = match[3].lower()
     if not match[4] and predicate in {"ready", "available", "here", "waiting", "present"}:
@@ -154,21 +151,33 @@ def _generated_object(surface, start, previous):
     return None, link
 
 
-def check_reference(words, previous, *, generated=None):
+def check_reference(clause, previous, prior, *, generating=False):
     """Return (review hint, likely link). At most one is present."""
-    start, end = words[0].start(), words[-1].end()
-    text = words[0].string[start:end]
-    match = _REFERENCE.search(text)
-    if generated is not None:
-        hint, link = _generated_object(generated, start, previous)
-        if hint or (link and not (match and match["subject"])):
-            return hint, link
-    if not match or _EXPLETIVE.search(text):
+    start, surface = clause.start, clause.surface
+    match = _REFERENCE.search(surface)
+    link = None
+    if generating:
+        hint, link = _generated_object(surface, start, previous)
+        if hint:
+            return hint, None
+    # Never let advice about "she" suppress a separate unresolved object.
+    if EXPLETIVE.search(surface):
+        return None, link
+    if not link and not (match and match["object"]):
+        evidence = paired_reference(prior, clause, _ITEMS)
+        if evidence:
+            hint, _ = evidence
+            # Advice must never downgrade a separately unresolved reference.
+            if not match or not hint or hint["kind"] == "review":
+                return evidence
+    if link and not (match and match["subject"]):
+        return None, link
+    if not match:
         return None, None
     pronoun = match["subject"] or match["object"]
     topic = _topic(previous)
     simple = match["subject"] or re.fullmatch(
-        r"(?:(?:could|would|can|will) you )?(?:please )?", text[:match.start()], re.I)
+        r"(?:(?:could|would|can|will) you )?(?:please )?", surface[:match.start()], re.I)
     if topic and simple:
         phrase, plural = topic
         if pronoun.casefold() in ({"they", "them"} if plural else {"it"}):

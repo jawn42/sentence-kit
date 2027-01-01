@@ -82,12 +82,16 @@ class AcceptanceTests(unittest.TestCase):
     def test_flow_is_optional(self):
         text = "The bakery sells bread. The museum opens at noon."
         self.assertEqual(rules(text), [])
-        self.assertIn("flow", rules(text, check_flow=True))
+        self.assertNotIn("observations", check_sentence(text))
+        report = check_sentence(text, check_flow=True)
+        self.assertEqual(report["output"], text)
+        self.assertEqual(report["findings"], [])
+        self.assertEqual([note["rule"] for note in report["observations"]], ["flow"])
         connected = ("A library card lets you borrow books. "
                      "Those books have a due date. "
                      "That date appears on your receipt. "
                      "The receipt also lists your renewals.")
-        self.assertNotIn("flow", rules(connected, check_flow=True))
+        self.assertNotIn("observations", check_sentence(connected, check_flow=True))
 
     def test_preservation(self):
         result = check_sentence("Open the Draft folder for v2.30 on Monday. The limit is 1,200 or 2.50.",

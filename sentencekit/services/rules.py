@@ -39,10 +39,6 @@ _NOUN_PAIR = re.compile(
     r"record\s+(?:types?|ids?|numbers?)|check\s+numbers?)\b"
     r"(?=$|[,;:]|\s+(?:and|or|on|in|for|of|from|before|after|by|if|when|together|match|agree|are)\b)", re.I)
 _START = re.compile(r"^(?:please\s+|(?:could|can|would) you (?:please )?)?" + _ACTION + r"\b", re.I)
-_STOP = set("""the an a to of on from by at with for if else so but or any in and when as that this
-    these those it they is was have has do were are be been your our you its i my we me them their
-    will would could can should must may shall would please then there what how why who which all
-    each every into about after before up out also not just""".split())
 
 
 def _hint(rule, suggestion, start, end, kind="review"):
@@ -96,20 +92,6 @@ def term_in(term, groups, first=None):
         if any(haystack[i:i+len(needle)] == needle for i in range(stop)):
             return True
     return False
-
-
-def flow_hint(previous, current):
-    def content(sentence):
-        return [w[0].casefold() for w in sentence if w[0].casefold() not in _STOP]
-
-    # A demonstrative plus a noun is an explicit way to refer back to a concept.
-    if current[0][0].casefold() in {"this", "that", "these", "those"}:
-        return None
-    left, right = content(previous)[-5:], content(current)[:5]
-    if len(left) >= 2 and len(right) >= 2 and set(left).isdisjoint(right):
-        return _hint("flow", "No repeated content word connects these sentences near the break. "
-                     "If the link is unclear, name the shared topic. A synonym may already do this.",
-                     current[0].start(), current[min(4, len(current)-1)].end())
 
 
 def contains_literal(text, phrase):

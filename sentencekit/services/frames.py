@@ -90,6 +90,13 @@ def _begins(text, prepositions):
     return any(text.startswith(prep + " ") for prep in prepositions)
 
 
+def starts_time_phrase(tail):
+    """A phrase like “the next day” can modify a verb without being its object."""
+    tail = tail.lstrip().casefold()
+    match = _TIME_ONLY.match(tail)
+    return bool(match and (match.end() == len(tail) or tail[match.end()].isspace()))
+
+
 def _location(match):
     if not match or not match["target"]:
         return match is not None

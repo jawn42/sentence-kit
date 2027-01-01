@@ -44,7 +44,7 @@ PLAN_CHECKS = {
     "expected_action": string("Optional action phrase to look for anywhere, e.g. 'send the form'."),
     "known_terms": phrases("Check for at least one familiar phrase near the start of sentence one."),
     "check_flow": dict(type="boolean", default=False,
-                       description="Look for a repeated content word linking adjacent sentences. May miss synonyms."),
+                       description="Report possible topic shifts between adjacent sentences as nonblocking observations."),
 }
 
 

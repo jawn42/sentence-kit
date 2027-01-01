@@ -64,6 +64,10 @@ class MCPTests(unittest.TestCase):
                     self.assertIs(tool.annotations.destructiveHint, False)
                     self.assertIs(tool.annotations.openWorldHint, False)
                 for name, args in [
+                    ("check_sentence", {"text": "The garden needs water. The bus leaves at noon.", "check_flow": True}),
+                    ("make_sentence", {"clauses": [
+                        {"intent": "statement", "subject": "we", "verb": "bought", "object": "a map"},
+                        {"intent": "statement", "subject": "the bell", "verb": "rang"}], "check_flow": True}),
                     ("check_sentence", {"text": "Every student must read a book."}),
                     ("make_sentence", {"clauses": [
                         {"intent": "statement", "subject": "I", "verb": "read", "object": "a book",

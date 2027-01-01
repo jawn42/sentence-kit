@@ -1,4 +1,4 @@
-# SentenceKit 1.7.0 · Tool reference
+# SentenceKit 2.0.0 · Tool reference
 
 ## Choose a tool
 
@@ -17,7 +17,7 @@ Both tools return `status` and `output`. A host that requires checked writing sh
 | Status | Rule | Result |
 |---|---|---|
 | `pass` | No findings under the supplied options | The checked wording |
-| `repair` | Every eligible edit can be made, tracked markers stay unchanged and a fresh check finds nothing | The revised wording, the local `repairs` and `output_metrics` |
+| `repair` | Every eligible edit can be made, tracked markers stay unchanged and a fresh check has no blocking findings | The revised wording, the local `repairs` and `output_metrics` |
 | `flag` | A finding remains, including a changed marker, possible ambiguity or exceeded length target | Null output and evidence for review |
 | `reject` | An incomplete or incompatible plan, or a missing literal required by `keep` | Null output. Read `missing` and `questions` for plan problems or `missing_required` for required wording. |
 
@@ -35,7 +35,7 @@ Use exactly one of `intent` and `clauses` at the top level. A passage contains 1
 | `layout` | With actions, `auto` joins only short affirmative statements with a shared subject, simple tense and no detected scope conflict. The ceiling is the lower of 20 and the word limit. Commands, requests and qualified actions stay separate. `separate` always splits. |
 | `how` | One to three ordered clauses in place of a direct object, after a verb such as “show,” “explain” or “learn.” Give each a subject, base verb and either tense or modal. Supply number when needed. |
 | `object_id` | A unique local key for a named nonhuman direct object. Available inside `clauses` only. |
-| `object_ref` | A prior key in place of a new object. For a single familiar item in an adjacent sentence the tool may use “it” or “them.” Otherwise it repeats the noun phrase, usually with a definite article. An unknown key, an intervening object with the same head noun or a missing prerequisite can block reuse. |
+| `object_ref` | A prior key in place of a new object. For a single familiar item in an adjacent sentence the tool may use “it” or “them.” Otherwise it repeats the noun phrase, usually with a definite article. For two objects with the same head noun, give each a distinct description. The tool can repeat “the blue folder” or “the green folder” according to the key. Reuse can fail if the descriptions overlap, a key is unknown or a prerequisite is missing. |
 | `main_point`, `expected_action`, `known_terms`, `check_flow` | Optional checks on the assembled text, as in the checker. A word overlap check may miss synonyms. The tool keeps the supplied fact order. |
 
 ```json
@@ -127,12 +127,22 @@ All thresholds are editing preferences. A short sentence such as “I agree.” 
 | Use action verbs | Review `action_verb` for phrases such as “conduct a review of.” | Pick the correct tense and preserve defined terms. |
 | Manage length | `everyday` flags over 25 words. `procedure` flags over 20 and checks some conditions and commands. Set `max_words` to override either. | A necessary qualifier may belong in the same sentence. |
 | Connect ideas | Use a named connector in `make_sentence`. | The writer decides whether the relationship is cause, contrast, consequence or condition. |
-| Start with familiar information | `known_terms` checks the first five words for the start of a familiar term. `check_flow=true` compares up to five content words on each side of a sentence break. | Repetition is a weak signal. Synonyms can be missed. “This,” “that,” “these” and “those” at the start count as possible links. |
+| Start with familiar information | `known_terms` checks the first five words for the start of a familiar term. Optional `check_flow` compares the full text of adjacent sentences. | Flow observations are advisory. Vocabulary alone cannot establish how ideas relate. |
 | Remove ambiguous references | `reference` and `assignment_scope` prompt a question. | A reader may have context the tool lacks. |
 | Remove extra words | `wordiness` suggests shorter phrases. | Preserve intentional politeness, emphasis and precise terms. |
 | Clarify the next action | `expected_action` checks for a phrase anywhere. `response` identifies some open-ended requests. | A conversation may deliberately invite open-ended replies. |
 
 `main_point`, `known_terms` and `expected_action` compare consecutive words ignoring case and punctuation between words. The default check skips these context tests unless you supply the relevant inputs. Both tools accept these fields, `previous_text` and `check_flow`. Only the checker accepts `include_tokens` and `heads`.
+
+### Optional flow observations
+
+With `check_flow=true`, either tool can report a possible topic shift in `observations`. The default is off. Missing `observations` means there are no notes. Turning the option on leaves `findings`, `status`, repairs and `output` unchanged.
+
+For example, “The bakery sells bread. The museum sells postcards.” passes with a flow observation. A shared verb alone gives little evidence of a shared topic. “I sent a form and a letter. It needs a signature.” still gets a blocking `reference` finding. The same ambiguity gets no additional flow note.
+
+The check first looks for signs of a new noun subject, such as an article followed by a noun or a noun followed by a familiar verb. It then compares possible topic words across the full sentences, including common regular plurals and terms grouped in `term_groups`. A glossary can link two sentences while a separate terminology check still asks for consistent wording. Recognized references, explicit object links and steps in a shared action group already provide context. The check skips line breaks, single-word sentences, some commands and requests, and some sentences that use pronouns. A possible pronoun link can silence a flow note without resolving a reference. It compares sentences inside the supplied passage only.
+
+Related words such as “guitar” and “strings” can trigger an unnecessary note. Two different senses of the same word can hide a topic change. Review a note in context before changing the text.
 
 ## Style review
 
@@ -200,13 +210,28 @@ The `repeated_opening_word` check asks about repeated opening words such as “p
 |---|---|---|
 | `indirect_question` | A short embedded question uses direct question order after a cue such as “do you know” or “tell me.” The checker can use a known past or present form after removing “did” or “does.” | Direct questions, subject questions and many ambiguous boundaries between subjects and verbs. |
 | `modal_verb_form` | A question starts with a modal, a pronoun and a known verb in the wrong form, such as “Can she tries again?” | Base forms, unfamiliar verbs and some ambiguous nouns. |
-| `subject_verb_agreement` | An opening pronoun conflicts with a verb, a likely plural noun takes a singular auxiliary such as “has” or “wasn’t,” or a second verb disagrees with a shared subject. | Many ambiguous nouns such as “news” and “series,” names and unfamiliar constructions. |
+| `subject_verb_agreement` | An opening pronoun conflicts with its verb, a plural noun takes a singular auxiliary, the verb disagrees with “one of,” “each of” or “both of,” or a later verb disagrees with a shared subject. | Many ambiguous nouns such as “news” and “series,” names and unfamiliar constructions. |
+| `verb_complement` | A recognizable action after “let” or “make” plus a pronoun needs a base verb. “Ask” and “allow” can require “to” before that verb. “Avoid” can require an -ing form. | Unknown actions, many noun objects, passives, or ambiguous readings such as “made them drinks.” |
 | `response` | A reader gets an open-ended request or a handoff leaves the reviewer unclear. | Writer offers, third-party statements and many requests that specify an output. |
 | `reference` | A selected pronoun lacks an identifiable topic or several items could fit. | A recognized singular or plural item in the preceding sentence fits “it,” “they” or “them.” |
 
 The `unfinished_clause` prompt catches some trailing connectors. The `duplicate_word` prompt looks for repeated articles. The grammar checks use a limited vocabulary and local sentence structures. They preserve the case of words in suggested clauses. They do not check capitalization, infer an entire dependency tree or establish what the writer meant.
 
 These checks prompt review and leave the grammar decision to the writer. The checker masks quoted text, code, URLs and required wording once per draft. It keeps the original character offsets for evidence. After a repair, it checks the new text separately.
+
+### How grammar checks work
+
+Both tools build a shared view of each sentence from the original word offsets. Short noun phrases, likely number, clause boundaries and coordinated actions provide evidence for the checks. In “One of the cameras needs a tripod,” the singular “one” governs “needs.” In “The clerk counts the bills and closes the drawer,” both verbs share “the clerk.” A new subject, a relative clause or a modal can break this pattern.
+
+The same verb tables support generation and review. Some words have several grammatical readings. The checker can leave an unknown form alone or give nonblocking advice when the wording suggests an action. For example, “We asked the driver wait outside” can produce a suggestion to use “to wait.” These observations are independent of the optional flow check. Neither tool applies these suggestions automatically.
+
+### When two phrases could fit
+
+“I put the red bowl beside the green bowl. It had a chip.” gets a `reference` finding on “It.” The `candidates` array lists the two descriptions. In “I compared the small bowl with the large one,” the checker can expand “the large one” to “the large bowl” for the question. It never chooses a bowl for the writer.
+
+An opening “he” or “she” can refer to either participant in the preceding sentence. Two recognized roles such as “the editor” and “the manager” can trigger a finding. If a short interaction suggests two participants but one noun is unfamiliar, the checker gives a nonblocking `reference` observation. This advice is independent of `check_flow`. Places and organizations can prompt an unnecessary observation. The checker does not infer gender.
+
+These checks consider the current sentence and its immediate predecessor. They can ask which item “it” describes in “We compared the large box with the small one and packed it.” A different noun, multiple clauses, or a meaning that relies on context can still lead to a miss or an unnecessary question. A matching rule can prompt review even when the wider context is clear. Both tools apply the same checks. Grammar suggestions and competing references require judgment and never trigger an automatic rewrite.
 
 ### Supply context for excerpts
 
@@ -215,7 +240,7 @@ For a new passage, send one ordered `clauses` array and link repeated items with
 `previous_text` stays outside the output, counts, offsets, required phrases and revision checks. Use `original` to compare versions of the same wording.
 
 ```sh
-python3 SentenceKit-v1.7.zip check "It is ready." --previous-text "I uploaded the file."
+python3 SentenceKit-v2.0.zip check "It is ready." --previous-text "I uploaded the file."
 ```
 
 A likely match appears in `likely_references` with the pronoun, likely antecedent, 1-based target sentence, source field and 1-based source sentence. When the checker recognizes a link, it skips the related reference and flow prompts. It prefers the direct object in phrases such as “I made a guide for the form.” A coordinated list of separate items keeps the reference warning. The inferred link may be wrong, so check the writer’s intent.
@@ -226,6 +251,7 @@ A likely match appears in `likely_references` with the pronoun, likely anteceden
 - `metrics` contains word and sentence counts, estimated syllables and estimated Flesch Reading Ease. The formula is `206.835 − 1.015 × words/sentences − 84.6 × syllables/words`. A vowel-group heuristic estimates syllables. Names, numbers and acronyms can distort the value.
 - `sentences` uses 1-based sentence numbers. A likely link gives the actual pair of words, their 1-based positions, the absolute distance and the number of intervening words. The identified relationship is a heuristic. Positions are measured.
 - `findings` has three kinds. A `constraint` means an explicit required phrase is missing. A `measurement` reports a threshold crossing. A `review` invites judgment. For a local finding, `span` is a zero-based, end-exclusive pair of Unicode code point offsets into the original text under analysis. For a repaired generation, use `draft`. The corresponding `quote` is the exact excerpt. A `candidate` offers a possible particle move for a simple span. Review and recheck it before use.
+- Each item in `observations` has a rule, suggestion, 1-based `sentence` number, quote and span. For a reference within the same sentence, `source_sentence` equals `sentence`. For advice based on the preceding sentence, `previous_sentence` identifies that sentence. Reference advice also identifies the field in `source`. For a repair these offsets index the rechecked `output`. For other results they refer to the analyzed text. Observations do not count against the findings limit.
 - `missing_required` appears when you supply `keep`. Phrases are case-sensitive and matched at word boundaries. Include the complete phrase, including “not” or an exception, if its exact wording matters.
 - `changed_markers` appears when you supply `original`. Each changed category lists `removed` and `added` values. See “Check a proposed revision” for the categories. It can flag harmless changes such as a new use of “by.” An empty difference does not demonstrate equivalent meaning.
 

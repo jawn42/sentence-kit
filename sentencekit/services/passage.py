@@ -2,6 +2,7 @@
 
 import re
 
+from .antecedents import distinct_descriptions
 from .compose import IMPLICIT_ACTORS, inline_case
 from .enforcement import evaluate, reject
 from .inflection import is_supported_base
@@ -117,10 +118,14 @@ def _reference(fields, path, position, objects, previous, mentions):
     index, noun, scope = objects[key]
     if scope is None or (scope and scope != _scope(fields)):
         raise PlanError(path, "An earlier action was negative or conditional. Verify existence and repeat any condition.")
-    if any(_head(other) == _head(noun) for group in mentions[index+1:] for other in group):
+    # A key supplies the writer’s choice, but the reader cannot see the key.
+    # Retain the distinguishing words even for the most recent object.
+    others = [other for i, group in enumerate(mentions) if i != index
+              for other in group if _head(other) == _head(noun)]
+    if any(not distinct_descriptions(noun, other) for other in others):
         raise PlanError(path, "Another object has the same head noun. Use a distinct explicit description.")
     pronoun = None
-    if index == position - 1 and not fields.keys() & {"condition", "intro", "recipient"}:
+    if not others and index == position - 1 and not fields.keys() & {"condition", "intro", "recipient"}:
         pronoun = object_pronoun(previous, noun)
     if pronoun:
         fields["object"] = pronoun
@@ -170,6 +175,13 @@ def passage(clauses, options):
     text = " ".join(rows)
     if len(rows) > MAX_SENTENCES or len(text) > MAX_CHARACTERS:
         return reject([], [f"Keep the passage within {MAX_SENTENCES} sentences and {MAX_CHARACTERS:,} characters."])
-    report = evaluate(text, generating=True, expected_sentences=len(rows), **options)
+    # An explicit object link or a shared action group already connects these sentences.
+    linked = set()
+    if options.get("check_flow"):
+        for item in trace:
+            if "object_ref" in item:
+                linked.add(item["sentences"][0])
+            linked.update(item["sentences"][1:])
+    report = evaluate(text, generating=True, expected_sentences=len(rows), linked_sentences=linked, **options)
     report["plan"] = trace
     return report

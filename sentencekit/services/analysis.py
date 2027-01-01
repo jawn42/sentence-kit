@@ -4,13 +4,16 @@ import re
 
 from .agreement import agreement_hints
 from .clarity import clarity_hints
+from .clauses import Clause
+from .complements import complement_hints
+from .flow import flow_observation, glossary
 from .grammar import indirect_hints
 from .inflection import agreement_conflict, is_supported_base
 from .readability import MAX_SENTENCES, metrics, tokenize, word_limit
 from .references import check_reference
 from .requests import response_hints
 from .revision import changes, revision_hints
-from .rules import contains_literal, flow_hint, local_hints, term_in
+from .rules import contains_literal, local_hints, term_in
 from .scope import ambiguity_hints
 from .style import mask_protected, style_hints
 from .syntax import analyze
@@ -32,7 +35,7 @@ def _candidate(text, words, link, keep):
 
 
 def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=(), original=None, generating=False,
-                 main_point=None, expected_action=None, known_terms=(), check_flow=False, heads=None,
+                 main_point=None, expected_action=None, known_terms=(), check_flow=False, heads=None, linked_sentences=(),
                  include_tokens=False, previous_text=None, style_checks=False, preserve_voice=True, term_groups=()):
     """Return the public report and its offset-preserving mask for the repair pass."""
     groups = tokenize(text)
@@ -45,15 +48,26 @@ def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=()
     limit = word_limit(profile, max_words)
     rows, findings = [], []
     report = {"text": text, "metrics": metrics(groups), "sentences": rows, "findings": findings}
+    aliases = glossary(term_groups) if check_flow and term_groups else {}
     context = tokenize(previous_text) if previous_text else []
 
-    def add(rule, suggestion, kind="review", span=None, sentence=None):
+    def add(rule, suggestion, kind="review", span=None, sentence=None, candidates=None, same_sentence=False):
         issue = {"rule": rule, "kind": kind, "suggestion": suggestion}
         if sentence is not None:
             issue["sentence"] = sentence
         if span is not None:
             issue.update(span=span, quote=text[span[0]:span[1]])
-        findings.append(issue)
+        if candidates:
+            issue["candidates"] = candidates
+            if same_sentence:
+                issue.update(source="text", source_sentence=sentence)
+            else:
+                issue["previous_sentence"] = sentence - 1 if sentence > 1 else len(context)
+                issue["source"] = "text" if sentence > 1 else "previous_text"
+        if kind == "observation":
+            report.setdefault("observations", []).append(issue)
+        else:
+            findings.append(issue)
 
     if keep:
         missing = [phrase for phrase in keep if not contains_literal(text, phrase)]
@@ -76,6 +90,9 @@ def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=()
     masked = mask_protected(text, keep)
     # Keeping exact wording can prevent edits. It cannot waive generation constraints.
     review = mask_protected(text, ()) if generating and keep else masked
+    prior = ""
+    if context:
+        prior = mask_protected(previous_text, ())[context[-1][0].start():context[-1][-1].end()]
     revision_rules = {issue["rule"] for issue in findings}
     for number, group in enumerate(groups, 1):
         words = [m[0] for m in group]
@@ -132,14 +149,20 @@ def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=()
         for hint in local_hints(group, profile, surface):
             add(**hint, sentence=number)
         review_surface = review[start:end]
-        for check in (agreement_hints, indirect_hints, response_hints, clarity_hints):
+        clause = Clause.read(group, review_surface)
+        for hint in agreement_hints(clause):
+            add(**hint, sentence=number)
+        for hint in complement_hints(clause):
+            add(**hint, sentence=number)
+        for check in (indirect_hints, response_hints, clarity_hints):
             for hint in check(group, review_surface):
                 add(**hint, sentence=number)
         if not revision_rules.intersection({"scope_ambiguity", "condition_change"}):
             for hint in ambiguity_hints(group, review_surface):
                 add(**hint, sentence=number)
         previous = groups[number-2] if number > 1 else (context[-1] if context else None)
-        reference, link = check_reference(group, previous, generated=review_surface if generating else None)
+        reference, link = check_reference(clause, previous, prior, generating=generating)
+        prior = review_surface
         if reference:
             add(**reference, sentence=number)
         if link:
@@ -147,8 +170,10 @@ def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=()
                 "sentence": number, "source": "text" if number > 1 else "previous_text",
                 "source_sentence": number-1 if number > 1 else len(context), **link,
             })
-        if check_flow and not link and number > 1 and (hint := flow_hint(previous, group)):
-            add(**hint, sentence=number)
+        # Observations never consume the findings budget or affect release and repair.
+        if check_flow and number > 1 and not (link or reference) and number not in linked_sentences:
+            if note := flow_observation(previous, group, number, aliases):
+                report.setdefault("observations", []).append(note)
     if style_checks:
         for hint in style_hints(groups, masked, profile=profile, preserve_voice=preserve_voice,
                                 term_groups=term_groups, previous=context[-1] if context else None):

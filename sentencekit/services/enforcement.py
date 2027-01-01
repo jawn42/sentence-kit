@@ -116,6 +116,10 @@ def _repair(report, masked, options):
     checked, _ = analyze_text(proposal, **options)
     if checked["findings"] or len(checked["sentences"]) != len(report["sentences"]):
         return
+    # Advice describes the released wording. Original findings still document the edits.
+    report.pop("observations", None)
+    if "observations" in checked:
+        report["observations"] = checked["observations"]
     report.update(status="repair", output=proposal, repairs=edits, output_metrics=checked["metrics"])
 
 

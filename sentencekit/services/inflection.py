@@ -29,11 +29,16 @@ _REGULAR = frozenset("""
     fetch fold fry glance glide guide heat hike hunt hurry knock land leak lift march melt miss mix pack peel
     plant pour race recycle refill roll rotate sail scratch seal shout slow sneeze spray stretch taste tighten
     touch twist untie water wave weigh wipe
+    absorb advertise alert annotate arrange balance blend capture circulate classify consume
+    convert damage divide expose extract filter film negotiate operate polish pressurize
+    produce promote protect rinse sample shape shift stamp treat unpack
+    accompany assist borrow chase coach contrast examine face inspect interview kiss knead
+    lean locate phone praise rescue slice soak stack thank tow transport welcome whisper
 """.split())
 _DOUBLE = frozenset("""
     admit chat commit control defer drop flag format log map omit permit plan prefer refer
     resubmit ship skip stop submit transfer clap jog shop step
-    drip fit flip grab hop hug nod pat rub scrub slip snap stir tap trip wrap
+    chop drip fit flip grab hop hug nod pat rub scrub slip snap stir tap trip wrap
 """.split())
 _PAST = {
     "bend": "bent", "bite": "bit", "blow": "blew", "dig": "dug", "feed": "fed", "hang": "hung",
@@ -101,6 +106,14 @@ CONTRACTIONS = {
 ASPECTS = ("simple", "progressive", "perfect", "perfect_progressive")
 
 
+def regular_plural(word):
+    if len(word) >= 2 and word.endswith("y") and word[-2] not in "aeiou":
+        return word[:-1] + "ies"
+    if word.endswith(("s", "sh", "ch", "x", "z")):
+        return word + "es"
+    return word + "s"
+
+
 def verb_form(base, past):
     if past:
         if base in _PAST:
@@ -123,7 +136,7 @@ def past_participle(base: str) -> str:
     return _PARTICIPLE[base] if base in _PARTICIPLE else verb_form(base, True)
 
 
-def _ing(base):
+def progressive_form(base):
     if base in _DOUBLE_ING:
         return base + base[-1] + "ing"
     if base.endswith("ie"):
@@ -142,7 +155,7 @@ def verb_forms(base: str, *, participle=False, progressive=False) -> frozenset[s
     if participle:
         forms.add(past_participle(base))
     if progressive:
-        forms.add(_ing(base))
+        forms.add(progressive_form(base))
     return frozenset(forms)
 
 
@@ -187,7 +200,7 @@ def _predicate(base, tail, aspect):
         return "have", (participle + " " + tail).rstrip()
     if base in _STATIVE:
         raise ValueError("This verb has no supported progressive sense. Check the verb and aspect.")
-    progressive = (_ing(base) + " " + tail).rstrip()
+    progressive = (progressive_form(base) + " " + tail).rstrip()
     if aspect == "progressive":
         return "be", progressive
     return "have", "been " + progressive
