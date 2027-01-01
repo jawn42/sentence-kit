@@ -12,7 +12,7 @@ from .inflection import agreement_conflict, is_supported_base
 from .readability import MAX_SENTENCES, metrics, tokenize, word_limit
 from .references import check_reference
 from .requests import response_hints
-from .revision import changes, revision_hints
+from .revision import compare_revision, revision_hints
 from .rules import contains_literal, local_hints, term_in
 from .scope import ambiguity_hints
 from .style import mask_protected, style_hints
@@ -74,8 +74,9 @@ def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=()
         report["missing_required"] = missing
         for phrase in missing:
             add("missing_required", f"Restore the required wording “{phrase}” or confirm a change.", "constraint")
+    same_steps = False
     if original is not None:
-        differences = changes(original, text, preserve_voice=preserve_voice)
+        differences, same_steps = compare_revision(original, text, preserve_voice=preserve_voice)
         report["changed_markers"] = differences
         for hint in revision_hints(differences):
             add(**hint)
@@ -147,6 +148,8 @@ def analyze_text(text, *, profile="everyday", max_words=None, max_gap=5, keep=()
             add("unfinished_clause", "Complete the clause or remove the connector.", sentence=number,
                 span=[start + tail.start(), end])
         for hint in local_hints(group, profile, surface):
+            if same_steps and hint["rule"] == "multiple_actions":
+                continue
             add(**hint, sentence=number)
         review_surface = review[start:end]
         clause = Clause.read(group, review_surface)
