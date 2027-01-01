@@ -184,19 +184,44 @@ Supply `original` to compare an earlier draft with `text` or with the output of 
 |---|---|---|
 | `revision` | `numbers`, `time_words`, `modals`, `negation`, `limits` | Compare the frequency of selected expressions in each draft. |
 | `uncertainty_change` | `uncertainty` | With `preserve_voice=true`, compare phrases such as “I think,” “probably” and “we believe.” A change may be deliberate. |
-| `ui_label_change` | `ui_labels` | Look for quoted labels near UI cues such as “Select” or “button.” Compare case, ignoring surrounding quotation marks and trailing commas or periods. Use `keep` for unquoted labels and exact punctuation. |
+| `ui_label_change` | `ui_labels` | Recognize quoted labels after UI actions such as “selects,” “enabling,” and “turned off,” or near control names like “button.” Ignore negation and numbers inside a recognized label when comparing the surrounding sentence. Compare case, ignoring surrounding quotation marks and trailing commas or periods. Use `keep` for unquoted labels and exact punctuation. |
 | `role_change` | `roles` | Match short active statements by action and item. Check for a one-to-one substitution of a known role or short name, including a reversed sender and recipient. |
 | `condition_change` | `conditions` | Compare connectors such as “if” and “unless” and the wording of conditions on supported pairs of actions. |
 | `attribution_change` | `attribution` | Compare short source credits and exact URLs. |
-| `assignment_change` | `assignments` | Look for swapped conditions, deadlines, obligations, negations or currency amounts in otherwise matching clauses. |
+| `assignment_change` | `assignments` | Look for swapped conditions, deadlines, obligations, negations, counts, amounts or percentages in matching clauses. |
+| `sequence_change` | `sequence` | Check whether two explicit UI actions changed order or traded targets. |
+| `dimension_change` | `dimensions` | Check the axis of a measurement. For example, a width may have become a depth while keeping the same value and unit. |
+| `unit_change` | `units` | Compare values with their units and qualifiers. “5 business days” and “5 days” differ. |
+| `comparator_change` | `comparators` | Check the direction and inclusiveness of a limit. “Below 12” excludes 12. “At or below 12” includes it. A compound comparison can include equality in either order. |
+| `basis_change` | `bases` | Check what a measurement applies to, such as 20% of the invoice versus 20% of the deposit. |
+| `event_change` | `events` | Compare when an amount applies, including a leading time phrase or an explicit total. |
+| `logic_change` | `logic` | Compare “and” with “or” between matched conditions or explicitly requested items. |
+| `action_change` | `actions` | Check known opposites such as “retain” and “refund” in matched instructions. For transfers, compare the actor, item and other party before warning about a reversal. |
+| `state_change` | `states` | Check known opposite states such as “resolved” and “unresolved” in a matched condition or instruction. In a schedule, keep each state with its event even when two clauses share a subject. |
 | `scope_change` | `scope` | Check for a lost condition, obligation, actor, negation or source after two linked predicates are split. |
 | `scope_ambiguity` | `scope_ambiguity` | The same condition moved from before two actions to after them, or vice versa. Check whether both actions depend on it. |
+
+For example, try this call to `check_sentence`.
+
+```json
+{
+  "original": "Pay 20% before delivery. Pay 80% after inspection.",
+  "text": "Pay 80% before delivery. Pay 20% after inspection.",
+  "keep": ["20%", "80%", "before delivery", "after inspection"]
+}
+```
+
+All four phrases remain. The payment amounts have exchanged places, so the tool returns `flag`, withholds `output` and shows both pairs of excerpts in `changed_markers`. Reversing the order of both complete sentences keeps the original payment schedule and passes.
+
+For two explicit UI steps with quoted labels or short recognizable targets, the checker compares the order in which the reader performs them. “Before selecting ‘Send’, open ‘Preview’” has the same order as “Open ‘Preview’ and then select ‘Send’.” In that case the revision check skips the generic suggestion to split the steps. Checking a standalone instruction still uses the normal writing rules. An added condition, deadline, negation or third step prevents this exemption. For unquoted names or unusual controls, include exact strings in the required phrases. A change to a required phrase still fails the literal `keep` check.
+
+These rules compare explicit phrases. They recognize some equivalent wordings, such as “at least $60” and “$60 or more,” and normalize isolated numeric ranges such as 20-40 and 20–40. They do not convert units or resolve every paraphrase. A comparison can miss a changed condition when the action and its object also change, or when a sentence mixes “and” with “or.” A clean result means only that the enabled checks found no issue. Review policy changes against the source.
 
 The scope comparison recognizes short, matched predicates with familiar verbs. It can accept repeated conditions that preserve the actions they govern. It avoids inferring the scope of a trailing condition, quoted language, positive alternatives and some nested or repeated actions. Other checks can still flag these. When a subject and action cannot be aligned, “have to” becoming “has to” can produce a warning even after an agreement correction.
 
 Number checks include simple English cardinals through 99. Unqualified “one” is often a pronoun and usually skipped. A narrowly matched active and passive pair can distinguish the agent in “by the driver” from a deadline. The checker also flags some sender and recipient reversals with the same transfer verb and item.
 
-The assignment comparison needs two or more uniquely matched clauses up to 180 characters each. It can use quoted UI labels to distinguish actions. Repeated or heavily rewritten clauses, complex conditions and reported speech can defeat alignment. An added modal such as “could” may reflect a polite request. Treat a changed marker as a review prompt.
+The general assignment comparison needs two or more uniquely matched clauses up to 180 characters each. A separate measurement check also compares the bound, basis and event when two rules share the same amount. It can use quoted UI labels to distinguish actions. Repeated or heavily rewritten clauses, complex conditions and reported speech can defeat alignment. An added modal such as “could” may reflect a polite request. Treat a changed marker as a review prompt.
 
 The role check skips many pronouns, passive constructions, long or complex sentences, and rewrites that change the verb or object. It can miss omitted participants. Always check the facts and whether a condition still applies to the same action.
 

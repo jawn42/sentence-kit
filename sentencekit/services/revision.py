@@ -3,10 +3,13 @@
 import re
 from collections import Counter
 
+from .decision_logic import decision_changes, same_prerequisite
 from .inflection import BASE_VERBS, past_participle, realize, verb_form
+from .quantities import COUNT, DURATION, THRESHOLD, normalize_limits, number_counts, quantity_changes
 from .readability import tokenize
 from .roles import role_changes
 from .scope import SCOPE_QUESTION, compare_scope
+from .ui_labels import QUOTED, compare_sequence, label_diff, labels, mask_labels
 
 _WATCH = {
     "numbers": re.compile(r"(?<!\w)(?:[A-Za-z]+[-_]?)?[+$£€-]?\d+(?:[.,:/-]\d+)*(?:%|[a-z]+)?\b%?", re.I),
@@ -26,17 +29,6 @@ _UNCERTAINTY = re.compile(
     r"\b(?:(?:i|we)\s+(?:(?:don['’]t|do not)\s+)?(?:think|believe|suspect|guess|assume|expect|estimate)"
     r"|i(?:['’]m| am)\s+(?:not\s+sure|unsure)|as far as (?:i|we) know"
     r"|it\s+(?:seems|appears)\s+that|perhaps|maybe|probably|possibly|apparently)\b", re.I)
-
-# Use local UI cues so an edit to reported speech doesn't count as a renamed button.
-_QUOTED = re.compile(
-    r'''“([^”\n]{1,250})”|"([^"\n]{1,250})"|\x60([^\x60\n]{1,250})\x60'''
-    r"""|‘([^’\n]{1,250})’|(?<!\w)'([^'\n]{1,250})'(?!\w)""")
-_UI_BEFORE = re.compile(
-    r"\b(?:select|click|choose|tap|press|open|check|uncheck|pick|labeled|labelled|"
-    r"button|tab|menu|option|field|status|checkbox|link|dropdown|under)"
-    r"(?:\s+on)?(?:\s+the)?(?:\s+(?:is|to|reads|says))?\s*[:=]?\s*$", re.I)
-_UI_AFTER = re.compile(r"\s+(?:button|tab|menu|option|field|status|checkbox|link|dropdown)\b", re.I)
-_NEXT_LABEL = re.compile(r"[ \t]*,?[ \t]*(?:and then|and|then|or)[ \t]*", re.I)
 
 _CONDITIONS = re.compile(r"\b(?:if\s+and\s+only\s+if|only\s+if|unless|if)\b", re.I)
 _URL = re.compile(r"""https?://[^\s<>"'“”‘’\x60]+""", re.I)
@@ -61,7 +53,7 @@ def _sources(text):
         if url.endswith(")") and url.count(")") > url.count("("):
             url = url[:-1]
         sources[url] += 1
-    prose = _QUOTED.sub("…", _URL.sub("…", text))
+    prose = QUOTED.sub("…", _URL.sub("…", text))
     for pattern in (_CREDIT, _REPORTING):
         for match in pattern.finditer(prose):
             words = match[1].casefold().split()
@@ -82,12 +74,14 @@ _DEADLINE = (
     r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|tonight|noon|midnight|"
     r"(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+"
     r"\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}(?:/\d{2,4})?|"
-    r"\d{1,2}(?::\d{2})?\s*[ap]\.?m|\d{1,2}:\d{2}|\d+\s+(?:business\s+)?(?:minutes?|hours?|days?|weeks?))\b"
+    r"\d{1,2}(?::\d{2})?\s*[ap]\.?m|\d{1,2}:\d{2}|" + DURATION + r")\b"
 )
 _AMOUNT = r"(?<!\w)[$£€]\s*\d+(?:,\d{3})*(?:\.\d+)?(?:[kmb])?\b"
 _SHORT_CONDITION = r"\b(?:only if|if|unless)(?: [\w'-]+){1,6}(?=,|$)"
-_BOUND = re.compile("|".join((_SHORT_CONDITION, _DEADLINE, _AMOUNT, _CONDITIONS.pattern, _WATCH["modals"].pattern,
-                              _WATCH["negation"].pattern)), re.I)
+_ORDINAL_EVENT = (r"\b(?:by|before|after|until|at|on) (?:the )?"
+                  r"(?:first|second|third|last|final|initial|next) [a-z]+\b")
+_BOUND = re.compile("|".join((_SHORT_CONDITION, _DEADLINE, _AMOUNT, THRESHOLD, _ORDINAL_EVENT,
+                              _CONDITIONS.pattern, _WATCH["modals"].pattern, _WATCH["negation"].pattern)), re.I)
 _DO_NOT = re.compile(r"\b(do|does|did)(?:\s+not|n't)\s+([a-z]+)\b")
 _SPLIT = re.compile(r";|\b(?:and|but|while|then)\b", re.I)
 
@@ -111,39 +105,48 @@ def _fragments(text):
     def mask(match):
         return "x" * len(match[0])
 
-    protected = _QUOTED.sub(mask, _URL.sub(mask, text))
+    protected = QUOTED.sub(mask, _URL.sub(mask, text))
     for group in tokenize(protected):
         start, end = group[0].start(), group[-1].end()
+        if protected[end:end+1] == "%":
+            end += 1  # tokenize() stops at the last digit.
         for separator in _SPLIT.finditer(protected, start, end):
             yield text[start:separator.start()]
             start = separator.end()
         yield text[start:end]
 
 
-def _clauses(text):
+def _clauses(text, pattern):
     clauses = {}
     for fragment in _fragments(text):
         clause = fragment.strip(" ,\t")
         if not clause or len(clause) > 180 or _URL.search(clause):
             continue
-        labels = tuple(_labels(clause))
-        bare, quoted = _QUOTED.subn(" label ", clause)
-        if quoted != len(labels):
+        controls = tuple(labels(clause))
+        bare, quoted = QUOTED.subn(" label ", clause)
+        if quoted != len(controls):
             continue  # Never interpret quoted speech as the writer's instructions.
         normalized = " ".join(bare.casefold().replace("’", "'").split())
         normalized = _DO_NOT.sub(_affirmative, normalized)
-        words = tuple(re.findall(r"[\w'-]+", _BOUND.sub(" ", normalized)))
+        if pattern is COUNT:
+            # Move only an explicit count adjunct. An ordinary leading
+            # subject, condition or identifier must stay in its own slot.
+            adjunct, comma, rest = normalized.partition(", ")
+            if (comma and COUNT.search(adjunct)
+                    and re.match(r"(?:at|after|before|with|for|over|under|above|below|on|by) ", adjunct)):
+                normalized = f"{rest} {adjunct}"
+        words = tuple(re.findall(r"[\w'-]+", pattern.sub(" ", normalized)))
         if words:
             # Repeated wording cannot be paired with a unique counterpart.
-            key = words, labels
-            markers = tuple(sorted(m[0] for m in _BOUND.finditer(normalized)))
+            key = words, controls
+            markers = tuple(sorted(m[0] for m in pattern.finditer(normalized)))
             clauses[key] = None if key in clauses else (markers, clause)
     return clauses
 
 
-def _assignments(original, text):
+def _assignments(original, text, pattern=_BOUND):
     """Report a redistribution only when at least two unique clauses match."""
-    old, new = _clauses(original), _clauses(text)
+    old, new = _clauses(original, pattern), _clauses(text, pattern)
     moved = sorted(key for key in old.keys() & new.keys()
                    if old[key] and new[key] and old[key][0] != new[key][0])
     if len(moved) < 2:
@@ -155,60 +158,37 @@ def _assignments(original, text):
     return {"removed": [old[key][1] for key in moved], "added": [new[key][1] for key in moved]}
 
 
-def _labels(text):
-    last_end = None
-    for m in _QUOTED.finditer(text):
-        if (_UI_BEFORE.search(text[max(0, m.start()-50):m.start()]) or
-                _UI_AFTER.match(text, m.end()) or
-                (last_end is not None and _NEXT_LABEL.fullmatch(text[last_end:m.start()]))):
-            last_end = m.end()
-            label = m[m.lastindex].strip().rstrip(".,")
-            if label:
-                yield label
+def _shared_count_actions(original, text):
+    """Recognize a swap in a short coordination with one shared subject.
 
+    In “We printed 15 copies and mailed 4”, moving the verbs leaves the
+    counts in place. The second object can be implicit. Require an exact
+    exchange of phrases and unchanged wording everywhere else.
+    """
+    def parse(line):
+        if len(line) > 180 or QUOTED.search(line) or _URL.search(line):
+            return
+        line = " ".join(line.casefold().split()).removesuffix(".")
+        counts = list(COUNT.finditer(line))
+        if len(counts) != 2 or counts[0][0] == counts[1][0]:
+            return
+        first, last = counts
+        head = line[:first.start()].split()
+        middle = line[first.end():last.start()].strip()
+        rest = line[last.end():]
+        split = re.fullmatch(r"([\w -]*?),? ?(and|but) ([a-z-]+(?: [a-z-]+){0,2})", middle)
+        if split and head and not re.search(r"[.!?;]", line):
+            frame = first[0], split[1], split[2], last[0], rest
+            return frame, head, split[3].split()
 
-def _label_diff(original, text):
-    old, new = Counter(_labels(original)), Counter(_labels(text))
-
-    def changed(source, target, other):
-        # If only quote marks disappeared or appeared, there was no rename.
-        unquoted = _QUOTED.sub("\0", other)
-        for label, count in (source - target).items():
-            literal = re.compile(r"(?<!\w)" + re.escape(label) + r"(?!\w)")
-            retained = sum(bool(_UI_AFTER.match(unquoted, m.end()) or
-                                (_UI_BEFORE.search(unquoted[max(0, m.start()-50):m.start()])
-                                 and re.match(r"[.,!?;:\n]|$|\s+(?:and|or|then)\b", unquoted[m.end():], re.I)))
-                           for m in literal.finditer(unquoted))
-            yield from [label] * max(0, count - retained)
-
-    return sorted(changed(old, new, text)), sorted(changed(new, old, original))
-
-
-_SMALL = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
-_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
-_CARDINAL = re.compile(r"\b(?:(?:" + "|".join(_TENS) + r")(?:[ -](?:" + "|".join(_SMALL[1:10]) +
-                       r"))?|" + "|".join(_SMALL) + r")\b", re.I)
-
-
-def _numbers(text):
-    values = _bag(_WATCH["numbers"], text)
-    for match in _CARDINAL.finditer(text):
-        words = match[0].casefold().replace("-", " ").split()
-        # “This one” and “one of us” are usually references, not measurements.
-        if words == ["one"] and not re.search(
-                r"\b(?:at least|at most|up to|only|exactly|within|over|under|limit of|no more than) +$",
-                text[:match.start()], re.I):
-            continue
-        if words[0] in _TENS:
-            amount = 20 + 10 * _TENS.index(words[0])
-            if len(words) == 2:
-                amount += _SMALL.index(words[1])
-        else:
-            amount = _SMALL.index(words[0])
-        # Keep larger units visible. “Two hundred” must not collapse to “2”.
-        unit = re.match(r" +(hundred|thousand|million|billion)\b", text[match.end():], re.I)
-        values[str(amount) + (" " + unit[1].casefold() if unit else "")] += 1
-    return values
+    a, b = parse(original), parse(text)
+    if not a or not b or a[0] != b[0] or a[2] == b[2]:
+        return {}
+    # Both first actions must end in the other draft's second action.
+    if (a[1][-len(b[2]):] == b[2] and b[1][-len(a[2]):] == a[2]
+            and a[1][:-len(b[2])] == b[1][:-len(a[2])]):
+        return {"removed": [original], "added": [text]}
+    return {}
 
 
 _PARTICIPLES = {past_participle(v): verb_form(v, True) for v in BASE_VERBS - {"be"}}
@@ -231,23 +211,39 @@ def _bag(regex, text):
     return Counter(" ".join(m[0].casefold().replace("’", "'").split()) for m in regex.finditer(text))
 
 
-def changes(original, text, *, preserve_voice=True):
-    """Compare selected markers as multisets. Keep case for exact UI labels."""
+def compare_revision(original, text, *, preserve_voice=True):
+    """Return marker changes and whether two explicit UI steps retained their order."""
     if original == text:
-        return {}
+        return {}, False
+    same_steps, order = compare_sequence(original, text)
+    if same_steps or order:
+        return order, same_steps
+    return _compare_markers(original, text, preserve_voice), False
+
+
+def changes(original, text, *, preserve_voice=True):
+    """Compare drafts without the extra context needed by local style checks."""
+    return compare_revision(original, text, preserve_voice=preserve_voice)[0]
+
+
+def _compare_markers(original, text, preserve_voice):
+    """Compare selected markers as multisets. Keep case for exact UI labels."""
     equivalent, scope = compare_scope(original, text)
-    if equivalent:
+    if equivalent or same_prerequisite(original, text):
         return {}
     same_agent = _agent_by(original, text) or _agent_by(text, original)
     differences = {}
+    old_masked, new_masked = mask_labels(original, text), mask_labels(text, original)
+    old_prose = normalize_limits(old_masked)
+    new_prose = normalize_limits(new_masked)
     markers = dict(_WATCH)
     if preserve_voice:
         markers["uncertainty"] = _UNCERTAINTY
     for label, regex in markers.items():
         if label == "numbers":
-            old, new = _numbers(original), _numbers(text)
+            old, new = number_counts(old_prose, regex), number_counts(new_prose, regex)
         else:
-            old, new = _bag(regex, original), _bag(regex, text)
+            old, new = _bag(regex, old_prose), _bag(regex, new_prose)
         if label == "limits" and same_agent:
             if new["by"] > old["by"]:
                 new["by"] -= 1
@@ -255,7 +251,7 @@ def changes(original, text, *, preserve_voice=True):
                 old["by"] -= 1
         if old != new:
             differences[label] = {"removed": sorted((old - new).elements()), "added": sorted((new - old).elements())}
-    removed, added = _label_diff(original, text)
+    removed, added = label_diff(original, text)
     if removed or added:
         differences["ui_labels"] = {"removed": removed, "added": added}
     differences.update(role_changes(original, text))
@@ -271,11 +267,30 @@ def changes(original, text, *, preserve_voice=True):
     # nearest action. A position-only move is ambiguous in either direction.
     if "scope_ambiguity" in scope:
         differences.update(scope)
-    elif assignments := _assignments(original, text):
+    # A separate pass for counts preserves distinguishing numbers such as
+    # form IDs when comparing two dates or obligations.
+    elif assignments := _assignments(original, text) or _assignments(original, text, COUNT):
         differences["assignments"] = assignments
     else:
         for key, evidence in scope.items():
             differences.setdefault(key, evidence)
+    decisions = decision_changes(original, text)
+    quantities = quantity_changes(original, text, old_masked, new_masked)
+    if not quantities and "assignments" not in differences and "scope_ambiguity" not in scope:
+        if shared := _shared_count_actions(original, text):
+            differences["assignments"] = shared
+    # The comparator excerpts already identify the exact wording on both sides.
+    # Avoid also quoting synthetic "at least"/"at most" normalization tokens.
+    if "comparators" in quantities and "limits" in differences:
+        limits = differences["limits"]
+        if set(limits["removed"] + limits["added"]) <= {"at least", "at most"}:
+            del differences["limits"]
+    for name, delta in {**quantities, **decisions}.items():
+        # A reciprocal swap may also look like two individual substitutions.
+        assigned = differences.get("assignments")
+        if assigned and all(set(delta[side]) <= set(assigned[side]) for side in delta):
+            continue
+        differences[name] = delta
     return differences
 
 
@@ -286,11 +301,20 @@ def revision_hints(differences):
     for marker, rule, prompt in (
         ("uncertainty", "uncertainty_change", "Does the new wording convey the same level of certainty?"),
         ("ui_labels", "ui_label_change", "Check the exact label against the screen."),
+        ("sequence", "sequence_change", "Check the order of the steps and which control each action uses."),
+        ("dimensions", "dimension_change", "Which measurement belongs to each dimension?"),
         ("roles", "role_change", "Confirm who performs the action and who receives it."),
         ("conditions", "condition_change", "Check when the action applies and whether the condition is required."),
         ("attribution", "attribution_change", "Check who made the claim and which source supports it."),
         ("assignments", "assignment_change", "Check which action each condition, requirement, amount or deadline belongs to."),
         ("scope_ambiguity", "scope_ambiguity", SCOPE_QUESTION),
+        ("units", "unit_change", "Check the amount, unit and any qualifier such as business days."),
+        ("comparators", "comparator_change", "Did the limit change direction or include a boundary value?"),
+        ("bases", "basis_change", "What does each amount or percentage apply to?"),
+        ("events", "event_change", "Check which event each amount or threshold applies to."),
+        ("logic", "logic_change", "Does the rule require both conditions or just one?"),
+        ("actions", "action_change", "Did the intended action reverse?"),
+        ("states", "state_change", "Check which state the rule requires or produces."),
         ("scope", "scope_change", "Check who acts and whether the same condition, obligation or source applies to both parts."),
     ):
         if marker in differences:
